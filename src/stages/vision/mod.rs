@@ -1,5 +1,6 @@
 //! Embedded vision models, tiling and lazy loading. This is the only module that uses `rten`.
 
+pub mod clip;
 mod paddle;
 pub mod tiles;
 mod yunet;
@@ -9,6 +10,7 @@ use crate::stages::ports::{FaceFinder, Region, TextReader, TextRegion, VisionErr
 use rten::{RunOptions, ThreadPool};
 use std::sync::{Arc, OnceLock};
 
+pub use clip::ClipTagger;
 pub use paddle::{PaddleOcrEngine, DET_MODEL, REC_CONFIG, REC_MODEL};
 pub use yunet::{YuNetDetector, MODEL as FACE_MODEL};
 

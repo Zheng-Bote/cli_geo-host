@@ -1,4 +1,6 @@
 pub use crate::model::{Document, ImageData, Region, Settings, StageId};
+use jiff::tz::Offset;
+use jiff::Timestamp;
 use thiserror::Error;
 
 /// One pipeline stage; reads and extends only the shared document.
@@ -20,6 +22,22 @@ pub struct StageContext<'a> {
     pub text: &'a dyn TextReader,
     /// Face detection for this run.
     pub faces: &'a dyn FaceFinder,
+    /// Tag recognition for this run.
+    pub tagger: &'a dyn Tagger,
+    /// `None` without `--weather` or with `--offline`: Then there is no request.
+    pub weather: Option<&'a dyn WeatherService>,
+}
+
+/// One label returned by a tagger with its probability.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tag {
+    pub label: String,
+    pub confidence: f32,
+}
+
+/// Returns all labels by descending probability; ties keep label list order.
+pub trait Tagger: Sync {
+    fn tags(&self, image: &ImageData) -> Result<Vec<Tag>, VisionError>;
 }
 
 /// One text line read from the working image, in full-image pixels.
@@ -150,4 +168,75 @@ pub enum PlaceError {
     LimitReached,
     #[error("geocoder refused further requests: {0}")]
     Blocked(String),
+}
+
+/// Time rounded down to a whole hour in UTC.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct UtcHour {
+    day: String,
+    hour: String,
+}
+
+impl UtcHour {
+    /// Rounds a timestamp down to its hour in UTC.
+    pub fn new(timestamp: Timestamp) -> Self {
+        let datetime = Offset::UTC.to_datetime(timestamp);
+        Self {
+            day: format!(
+                "{:04}-{:02}-{:02}",
+                datetime.year(),
+                datetime.month(),
+                datetime.day()
+            ),
+            hour: format!("{:02}", datetime.hour()),
+        }
+    }
+
+    /// Day in UTC as `YYYY-MM-DD`.
+    pub fn day(&self) -> &str {
+        &self.day
+    }
+
+    /// Hour in the response and request format `YYYY-MM-DDTHH:00`.
+    pub fn request_hour(&self) -> String {
+        format!("{}T{}:00", self.day, self.hour)
+    }
+
+    /// Hour in JSON format `YYYY-MM-DDTHH:00:00Z`.
+    pub fn json_hour(&self) -> String {
+        format!("{}T{}:00:00Z", self.day, self.hour)
+    }
+}
+
+/// Weather values for one hour; missing values are `None`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Weather {
+    pub temperature_c: Option<f64>,
+    pub wmo_code: Option<u8>,
+    pub humidity_percent: Option<u8>,
+    pub precipitation_mm: Option<f64>,
+    pub is_day: Option<bool>,
+}
+
+/// Online historical weather abstraction.
+pub trait WeatherService: Sync {
+    /// Looks up the weather at rounded coordinates for a whole UTC hour.
+    fn at(&self, at: QueryCoord, hour: UtcHour) -> Result<Option<Weather>, WeatherError>;
+}
+
+/// Non-fatal failure while querying the weather service.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum WeatherError {
+    #[error("weather request failed: {0}")]
+    Request(String),
+    #[error("weather response is invalid: {0}")]
+    Response(String),
+    #[error("weather service is unavailable: {0}")]
+    Unavailable(String),
+    #[error("weather limit reached")]
+    LimitReached,
+    #[error("weather service refused further requests: {0}")]
+    Blocked(String),
+    #[error("weather date is outside the available range")]
+    OutOfRange,
 }

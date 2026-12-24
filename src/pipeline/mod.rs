@@ -1,14 +1,18 @@
 //! Pipeline: discovers photos, runs stages in fixed order and writes outputs.
 
 pub mod discover;
+pub mod duplicates;
 pub mod geocoder;
+pub mod http;
 pub mod names;
 pub mod order;
 pub mod output;
 pub mod run;
+pub mod tag_model;
+pub mod weather;
 
 pub use order::STAGE_ORDER;
 pub use run::{
-    run, run_with, PhotoOutcome, PhotoStatus, RunError, RunReport, MAX_FILE_BYTES,
+    run, run_with, PhotoOutcome, PhotoStatus, RunError, RunReport, Services, MAX_FILE_BYTES,
     MAX_PARALLEL_MODEL_RUNS, PIXEL_BUDGET,
 };

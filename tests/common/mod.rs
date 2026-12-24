@@ -2,9 +2,10 @@
 
 use anyhow::{anyhow, Context, Result};
 use flagged_thumbs::model::{Document, ImageData, Settings};
+use flagged_thumbs::pipeline::Services;
 use flagged_thumbs::stages::image_convert::ImageConvert;
 use flagged_thumbs::stages::ports::{
-    FaceFinder, Region, Stage, StageContext, TextReader, TextRegion, VisionError,
+    FaceFinder, Region, Stage, StageContext, Tag, Tagger, TextReader, TextRegion, VisionError,
 };
 use serde_json::Value;
 use std::fs;
@@ -33,6 +34,25 @@ impl FaceFinder for NoFaces {
     }
 }
 
+pub struct NoTags;
+
+pub static NO_TAGS: NoTags = NoTags;
+
+impl Tagger for NoTags {
+    fn tags(&self, _image: &ImageData) -> Result<Vec<Tag>, VisionError> {
+        Ok(Vec::new())
+    }
+}
+
+pub fn services<'a>(text: &'a dyn TextReader, faces: &'a dyn FaceFinder) -> Services<'a> {
+    Services {
+        text,
+        faces,
+        tagger: &NO_TAGS,
+        weather: None,
+    }
+}
+
 pub fn image_data_from_bytes(bytes: Vec<u8>) -> Result<ImageData> {
     let settings = Settings {
         no_redact: true,
@@ -44,6 +64,8 @@ pub fn image_data_from_bytes(bytes: Vec<u8>) -> Result<ImageData> {
         places: None,
         text: &NO_TEXT,
         faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
     };
     ImageConvert.run(&mut doc, &context)?;
     Ok(doc.display_image()?.clone())
@@ -82,6 +104,23 @@ pub fn rotated_photo_bytes(relative: &str, turns: u32) -> Result<Vec<u8>> {
         _ => return Err(anyhow!("invalid quarter turns")),
     };
     encode_png(&rotated)
+}
+
+/// Fixture stored rotated by 90 degrees counter-clockwise with EXIF orientation 6.
+pub fn exif_rotated_photo_bytes(relative: &str) -> Result<Vec<u8>> {
+    let upright = image_data_from_fixture(relative)?;
+    let (width, height) = (upright.width(), upright.height());
+    let image = image::RgbImage::from_raw(width, height, upright.as_rgb().to_vec())
+        .ok_or_else(|| anyhow!("invalid fixture image size"))?;
+    let stored = image::imageops::rotate270(&image);
+    let jpeg = encode_jpeg(&stored, 90)?;
+    jpeg_with_metadata(
+        &jpeg,
+        &TestMetadata {
+            orientation: Some(6),
+            ..TestMetadata::default()
+        },
+    )
 }
 
 pub fn large_photo_bytes(relative: &str) -> Result<Vec<u8>> {
@@ -192,6 +231,7 @@ pub struct TestMetadata {
     pub offset_time_digitized: Option<String>,
     pub date_time: Option<String>,
     pub offset_time: Option<String>,
+    pub orientation: Option<u16>,
     pub gps: Option<(f64, f64)>,
     pub gps_date: Option<String>,
     pub altitude_m: Option<f64>,
@@ -265,6 +305,15 @@ fn long_entry(tag: u16, value: u32) -> TiffEntry {
     }
 }
 
+fn short_entry(tag: u16, value: u16) -> TiffEntry {
+    TiffEntry {
+        tag,
+        typ: 3,
+        count: 1,
+        data: value.to_le_bytes().to_vec(),
+    }
+}
+
 fn dms(value: f64) -> [(u32, u32); 3] {
     let absolute = value.abs();
     let degrees = absolute.floor();
@@ -324,6 +373,9 @@ fn encode_ifd(entries: &[TiffEntry], ifd_offset: usize) -> Vec<u8> {
 
 fn build_exif(metadata: &TestMetadata) -> Option<Vec<u8>> {
     let mut ifd0 = Vec::new();
+    if let Some(value) = metadata.orientation {
+        ifd0.push(short_entry(0x0112, value));
+    }
     if let Some(value) = &metadata.description {
         ifd0.push(ascii_entry(0x010E, value));
     }

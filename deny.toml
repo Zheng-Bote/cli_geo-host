@@ -1,0 +1,24 @@
+# cargo-deny configuration. Extending the licence allowlist is a human decision.
+[graph]
+# Checks the features the program actually builds.
+all-features = false
+# The platforms the CI builds for. Another platform may need further licences.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+]
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "BSD-3-Clause", "Zlib", "BSD-2-Clause", "ISC"]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[advisories]
+yanked = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

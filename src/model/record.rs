@@ -5,6 +5,18 @@ use std::collections::BTreeMap;
 /// Version of the JSON schema written into every photo record.
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// Name of the tagging model written into the JSON record.
+pub const TAG_MODEL_NAME: &str = "clip-vit-b32";
+
+/// Source identifier for weather data from Open-Meteo.
+pub const WEATHER_SOURCE: &str = "open-meteo";
+/// Attribution written for Open-Meteo weather data.
+pub const WEATHER_ATTRIBUTION: &str = "Weather data by Open-Meteo.com";
+/// Link written for Open-Meteo weather data.
+pub const WEATHER_URL: &str = "https://open-meteo.com/";
+/// Licence written for Open-Meteo weather data.
+pub const WEATHER_LICENSE: &str = "CC BY 4.0";
+
 /// Publishable representation of one processed photo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PhotoRecord {
@@ -15,7 +27,10 @@ pub struct PhotoRecord {
     pub metadata: MetadataRecord,
     pub location: LocationRecord,
     pub country: CountryRecord,
+    pub tags: TagsRecord,
+    pub duplicates: DuplicatesRecord,
     pub timeline: TimelineRecord,
+    pub weather: WeatherRecord,
     pub text: TextRecord,
     pub faces: CountRecord,
     pub plates: CountRecord,
@@ -150,6 +165,60 @@ impl CountryRecord {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TagsRecord {
+    pub status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub items: Vec<TagItem>,
+}
+
+impl TagsRecord {
+    /// Tags section without values and model, for a given status.
+    pub fn empty(status: Status) -> Self {
+        Self {
+            status,
+            model: None,
+            items: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TagItem {
+    pub label: String,
+    pub confidence: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicatesRecord {
+    pub status: Status,
+    pub items: Vec<DuplicateItem>,
+}
+
+impl DuplicatesRecord {
+    /// Duplicates section without items, for a given status.
+    pub fn empty(status: Status) -> Self {
+        Self {
+            status,
+            items: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicateItem {
+    pub file: String,
+    pub kind: DuplicateKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DuplicateKind {
+    Identical,
+    Similar,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TimePrecision {
@@ -182,6 +251,61 @@ impl TimelineRecord {
             utc_offset: None,
             timezone: None,
             source: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WeatherStatus {
+    Found,
+    Undetermined,
+    Disabled,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WeatherRecord {
+    pub status: WeatherStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hour: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature_c: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wmo_code: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub humidity_percent: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub precipitation_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+}
+
+impl WeatherRecord {
+    /// Weather section without values, for a given status.
+    pub fn empty(status: WeatherStatus) -> Self {
+        Self {
+            status,
+            hour: None,
+            temperature_c: None,
+            condition: None,
+            wmo_code: None,
+            emoji: None,
+            humidity_percent: None,
+            precipitation_mm: None,
+            source: None,
+            attribution: None,
+            url: None,
+            license: None,
         }
     }
 }

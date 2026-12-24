@@ -1,22 +1,38 @@
-use super::discover::{self, DiscoverError};
-use super::geocoder::{Geocoder, HttpTransport};
+use super::discover::{self, DiscoverError, InputMode};
+use super::duplicates;
+use super::geocoder::Geocoder;
+use super::http::HttpTransport;
 use super::names::{self, NameError};
 use super::order::STAGE_ORDER;
 use super::output::{self, OutputError, WebState};
-use crate::model::{
-    Document, ModelError, PlaceRecord, RecordError, Settings, StageId, SCHEMA_VERSION,
+use super::tag_model;
+use super::weather::{
+    is_archived_day, parse_humidity, parse_precipitation, parse_temperature, parse_wmo_code,
+    system_today, OpenMeteo,
 };
+use crate::model::{
+    Document, Fingerprint, ModelError, PlaceRecord, RecordError, Settings, StageId, WeatherRecord,
+    SCHEMA_VERSION, WEATHER_SOURCE,
+};
+use crate::stages::ai_tagging::AiTagging;
 use crate::stages::countryflag::CountryFlag;
+use crate::stages::duplicate::Duplicate;
 use crate::stages::face_detection::FaceDetection;
 use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
 use crate::stages::metadata::Metadata;
 use crate::stages::ocr_text::OcrText;
-use crate::stages::ports::{FaceFinder, PlaceService, Stage, StageContext, StageError, TextReader};
+use crate::stages::ports::{
+    FaceFinder, PlaceService, Stage, StageContext, StageError, Tagger, TextReader, Weather,
+    WeatherService,
+};
 use crate::stages::privacy_redact::PrivacyRedact;
 use crate::stages::reversegeo::ReverseGeo;
 use crate::stages::thumbnail::Thumbnail;
 use crate::stages::timeline::Timeline;
 use crate::stages::vision::{LazyFaceFinder, LazyTextReader};
+use crate::stages::weather_enrich::{
+    has_measurement, record_from_weather, WeatherEnrich, NIGHT_EMOJI,
+};
 use jiff::Timestamp;
 use serde::Deserialize;
 use std::any::Any;
@@ -44,6 +60,8 @@ pub const MAX_PARALLEL_MODEL_RUNS: usize = 4;
 struct OldRecord {
     schema_version: u32,
     location: OldLocation,
+    #[serde(default)]
+    weather: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -53,10 +71,11 @@ struct OldLocation {
     place: PlaceRecord,
 }
 
-struct PreviousPlace {
+struct Previous {
     latitude: f64,
     longitude: f64,
-    place: PlaceRecord,
+    place: Option<PlaceRecord>,
+    weather: Option<WeatherRecord>,
 }
 
 /// Final status of one discovered photo.
@@ -75,13 +94,19 @@ pub struct PhotoOutcome {
     pub message: Option<String>,
 }
 
+struct FinishedPhoto {
+    outcome: PhotoOutcome,
+    fingerprint: Option<Fingerprint>,
+}
+
 /// Counts of a completed run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RunReport {
     pub processed: usize,
     pub skipped: usize,
     pub failed: usize,
     pub without_thumbnails: usize,
+    pub notices: Vec<String>,
 }
 
 impl std::fmt::Display for RunReport {
@@ -259,14 +284,38 @@ struct PhotoTarget {
     name: String,
 }
 
+/// Caller-supplied recognition implementations for one run.
+pub struct Services<'a> {
+    pub text: &'a dyn TextReader,
+    pub faces: &'a dyn FaceFinder,
+    pub tagger: &'a dyn Tagger,
+    pub weather: Option<&'a dyn WeatherService>,
+}
+
 /// Runs the pipeline on one input path, reporting each finished photo to `on_photo`.
 pub fn run<F>(input: &Path, settings: &Settings, on_photo: &mut F) -> Result<RunReport, RunError>
 where
     F: FnMut(&PhotoOutcome),
 {
+    let discovery = discover::discover(input, settings.recursive)?;
     let text = LazyTextReader::new();
     let faces = LazyFaceFinder::new();
-    run_with(input, settings, on_photo, &text, &faces)
+    let (tagger, notice) = if discovery.photos.is_empty() {
+        (tag_model::unavailable("tag model was not loaded"), None)
+    } else {
+        tag_model::load(settings)
+    };
+    let services = Services {
+        text: &text,
+        faces: &faces,
+        tagger: &*tagger,
+        weather: None,
+    };
+    let mut report = run_discovered(input, discovery, settings, on_photo, &services)?;
+    if let Some(notice) = notice {
+        report.notices.push(notice);
+    }
+    Ok(report)
 }
 
 /// Runs the pipeline like [`run`] with caller-supplied recognition implementations.
@@ -274,13 +323,29 @@ pub fn run_with<F>(
     input: &Path,
     settings: &Settings,
     on_photo: &mut F,
-    text: &dyn TextReader,
-    faces: &dyn FaceFinder,
+    services: &Services<'_>,
 ) -> Result<RunReport, RunError>
 where
     F: FnMut(&PhotoOutcome),
 {
     let discovery = discover::discover(input, settings.recursive)?;
+    run_discovered(input, discovery, settings, on_photo, services)
+}
+
+fn run_discovered<F>(
+    input: &Path,
+    discovery: discover::Discovery,
+    settings: &Settings,
+    on_photo: &mut F,
+    services: &Services<'_>,
+) -> Result<RunReport, RunError>
+where
+    F: FnMut(&PhotoOutcome),
+{
+    let root = match discovery.mode {
+        InputMode::Folder => input,
+        InputMode::Single => names::folder_of(input),
+    };
     let skipped = discovery.skipped;
     let photos = discovery.photos;
     let mut processed = 0usize;
@@ -307,6 +372,7 @@ where
             skipped,
             failed,
             without_thumbnails: 0,
+            notices: Vec::new(),
         });
     }
     let photo_count = photos.len();
@@ -320,6 +386,20 @@ where
         let transport = HttpTransport::new();
         let endpoint = settings.geocoder_url.clone();
         Some(Geocoder::new(endpoint, transport))
+    };
+    let open_meteo = if settings.weather && !settings.offline && services.weather.is_none() {
+        Some(OpenMeteo::new(HttpTransport::new()))
+    } else {
+        None
+    };
+    let weather: Option<&dyn WeatherService> = if settings.weather && !settings.offline {
+        services.weather.or_else(|| {
+            open_meteo
+                .as_ref()
+                .map(|service| service as &dyn WeatherService)
+        })
+    } else {
+        None
     };
     let queue = Mutex::new(VecDeque::from(photos));
     let budgets = Budgets {
@@ -348,32 +428,71 @@ where
                 let Some(path) = next else {
                     break;
                 };
-                let outcome = process_photo(&path, settings, budgets, places, slots, text, faces);
-                if sender.send(outcome).is_err() {
+                let finished =
+                    process_photo(&path, settings, budgets, places, weather, slots, services);
+                if sender.send(finished).is_err() {
                     break;
                 }
             });
         }
         drop(sender);
-        let mut outcomes = Vec::with_capacity(photo_count);
-        while let Ok(outcome) = receiver.recv() {
-            on_photo(&outcome);
-            outcomes.push(outcome);
+        let mut finished = Vec::with_capacity(photo_count);
+        while let Ok(photo) = receiver.recv() {
+            on_photo(&photo.outcome);
+            finished.push(photo);
         }
-        outcomes
+        finished
     });
 
     let mut without_thumbnails = 0usize;
-    for outcome in &outcomes {
-        match outcome.status {
+    let mut participants = Vec::new();
+    for finished in &outcomes {
+        match finished.outcome.status {
             PhotoStatus::Processed => {
                 processed += 1;
-                if outcome.message.is_some() {
+                if finished.outcome.message.is_some() {
                     without_thumbnails += 1;
                 }
             }
             PhotoStatus::Failed => failed += 1,
             PhotoStatus::Skipped => {}
+        }
+        let participant = if finished.outcome.status == PhotoStatus::Processed {
+            finished.fingerprint.as_ref().and_then(|fingerprint| {
+                duplicates::relative_path(root, &finished.outcome.path)
+                    .map(|relative| (finished.outcome.path.clone(), relative, *fingerprint))
+            })
+        } else {
+            None
+        };
+        if let Some(participant) = participant {
+            participants.push(participant);
+        }
+    }
+    let mut notices = Vec::new();
+    if participants.len() >= 2 {
+        participants.sort_by(|left, right| left.1.cmp(&right.1));
+        let entries: Vec<duplicates::Entry> = participants
+            .iter()
+            .map(|(_, relative, fingerprint)| duplicates::Entry {
+                path: relative.clone(),
+                fingerprint: *fingerprint,
+            })
+            .collect();
+        let matches = duplicates::find(&entries);
+        let mut failed_patches = 0usize;
+        let mut first_cause: Option<String> = None;
+        for ((photo, _, _), photo_matches) in participants.iter().zip(&matches) {
+            if let Err(cause) = patch_photo(photo, photo_matches) {
+                failed_patches += 1;
+                first_cause = first_cause.or(Some(cause));
+            }
+        }
+        if failed_patches > 0 {
+            let cause = first_cause.unwrap_or_else(|| "unknown error".to_owned());
+            notices.push(format!(
+                "duplicate results were not updated for {failed_patches} photos: {cause}"
+            ));
         }
     }
     Ok(RunReport {
@@ -381,7 +500,18 @@ where
         skipped,
         failed,
         without_thumbnails,
+        notices,
     })
+}
+
+fn patch_photo(photo: &Path, matches: &duplicates::Matches) -> Result<(), String> {
+    let name = photo
+        .file_name()
+        .and_then(OsStr::to_str)
+        .ok_or_else(|| "file name is not valid UTF-8".to_owned())?;
+    let json_name = names::json_file_name(name).map_err(|error| error.to_string())?;
+    let web = names::output_dir(photo);
+    duplicates::apply_matches(&web, name, &json_name, matches)
 }
 
 fn process_photo(
@@ -389,37 +519,46 @@ fn process_photo(
     settings: &Settings,
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
+    weather: Option<&dyn WeatherService>,
     slots: &ModelSlots,
-    text: &dyn TextReader,
-    faces: &dyn FaceFinder,
-) -> PhotoOutcome {
+    services: &Services<'_>,
+) -> FinishedPhoto {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        process_photo_attempt(path, settings, budgets, places, slots, text, faces)
+        process_photo_attempt(path, settings, budgets, places, weather, slots, services)
     }));
     match result {
-        Ok(Ok(message)) => PhotoOutcome {
-            path: path.to_path_buf(),
-            status: PhotoStatus::Processed,
-            message,
+        Ok(Ok((message, fingerprint))) => FinishedPhoto {
+            outcome: PhotoOutcome {
+                path: path.to_path_buf(),
+                status: PhotoStatus::Processed,
+                message,
+            },
+            fingerprint,
         },
         Ok(Err(error)) => {
             cleanup_failed_outputs(path);
-            PhotoOutcome {
-                path: path.to_path_buf(),
-                status: PhotoStatus::Failed,
-                message: Some(format!("{}: {error}", path.display())),
+            FinishedPhoto {
+                outcome: PhotoOutcome {
+                    path: path.to_path_buf(),
+                    status: PhotoStatus::Failed,
+                    message: Some(format!("{}: {error}", path.display())),
+                },
+                fingerprint: None,
             }
         }
         Err(payload) => {
             cleanup_failed_outputs(path);
-            PhotoOutcome {
-                path: path.to_path_buf(),
-                status: PhotoStatus::Failed,
-                message: Some(format!(
-                    "{}: processing panicked: {}",
-                    path.display(),
-                    panic_message(payload)
-                )),
+            FinishedPhoto {
+                outcome: PhotoOutcome {
+                    path: path.to_path_buf(),
+                    status: PhotoStatus::Failed,
+                    message: Some(format!(
+                        "{}: processing panicked: {}",
+                        path.display(),
+                        panic_message(payload)
+                    )),
+                },
+                fingerprint: None,
             }
         }
     }
@@ -430,10 +569,10 @@ fn process_photo_attempt(
     settings: &Settings,
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
+    weather: Option<&dyn WeatherService>,
     slots: &ModelSlots,
-    text: &dyn TextReader,
-    faces: &dyn FaceFinder,
-) -> Result<Option<String>, PhotoError> {
+    services: &Services<'_>,
+) -> Result<(Option<String>, Option<Fingerprint>), PhotoError> {
     let target = photo_target(path, settings)?;
     output::check_web_dir(&target.web)?;
     let len = fs::metadata(path)
@@ -447,23 +586,31 @@ fn process_photo_attempt(
         .ok()
         .and_then(|metadata| metadata.modified().ok());
     let mut doc = Document::new(target.name.clone(), bytes, modified_at, settings.clone());
-    let previous = read_previous_place(&target.web, &target.name, settings);
+    let previous = read_previous(&target.web, &target.name, settings);
     let context = StageContext {
         settings,
         places,
-        text,
-        faces,
+        text: services.text,
+        faces: services.faces,
+        tagger: services.tagger,
+        weather,
     };
     for stage_id in STAGE_ORDER {
         match stage_id {
             StageId::Metadata => {
                 Metadata.run(&mut doc, &context)?;
-                apply_previous_place(&mut doc, previous.as_ref());
+                apply_previous(&mut doc, previous.as_ref());
             }
             StageId::ImageConvert => ImageConvert.run(&mut doc, &context)?,
             StageId::ReverseGeo => ReverseGeo.run(&mut doc, &context)?,
             StageId::CountryFlag => CountryFlag.run(&mut doc, &context)?,
+            StageId::AiTagging => {
+                let _slot = slots.acquire();
+                AiTagging.run(&mut doc, &context)?;
+            }
+            StageId::Duplicate => Duplicate.run(&mut doc, &context)?,
             StageId::Timeline => Timeline.run(&mut doc, &context)?,
+            StageId::WeatherEnrich => WeatherEnrich.run(&mut doc, &context)?,
             StageId::OcrText => {
                 let _slot = slots.acquire();
                 OcrText.run(&mut doc, &context)?;
@@ -512,7 +659,8 @@ fn process_photo_attempt(
     }
     let json_name = names::json_file_name(&target.name)?;
     output::write_atomic(&target.web, &json_name, &json, false)?;
-    Ok(without_thumbnails)
+    let fingerprint = doc.fingerprint().copied();
+    Ok((without_thumbnails, fingerprint))
 }
 
 fn photo_target(path: &Path, settings: &Settings) -> Result<PhotoTarget, PhotoError> {
@@ -553,7 +701,7 @@ fn read_limited(path: &Path) -> Result<Vec<u8>, PhotoError> {
     Ok(bytes)
 }
 
-fn read_previous_place(web: &Path, name: &str, settings: &Settings) -> Option<PreviousPlace> {
+fn read_previous(web: &Path, name: &str, settings: &Settings) -> Option<Previous> {
     if settings.gps_decimals < 2 {
         return None;
     }
@@ -575,9 +723,6 @@ fn read_previous_place(web: &Path, name: &str, settings: &Settings) -> Option<Pr
     if record.schema_version != SCHEMA_VERSION {
         return None;
     }
-    if record.location.place.source.as_deref() != Some("openstreetmap") {
-        return None;
-    }
     let latitude = record.location.latitude?;
     let longitude = record.location.longitude?;
     if !latitude.is_finite()
@@ -587,14 +732,52 @@ fn read_previous_place(web: &Path, name: &str, settings: &Settings) -> Option<Pr
     {
         return None;
     }
-    Some(PreviousPlace {
+    let place = if record.location.place.source.as_deref() == Some("openstreetmap") {
+        Some(record.location.place)
+    } else {
+        None
+    };
+    let weather = if settings.weather && !settings.offline {
+        record.weather.as_ref().and_then(parse_previous_weather)
+    } else {
+        None
+    };
+    if place.is_none() && weather.is_none() {
+        return None;
+    }
+    Some(Previous {
         latitude,
         longitude,
-        place: record.location.place,
+        place,
+        weather,
     })
 }
 
-fn apply_previous_place(doc: &mut Document, previous: Option<&PreviousPlace>) {
+fn parse_previous_weather(value: &serde_json::Value) -> Option<WeatherRecord> {
+    let object = value.as_object()?;
+    if object.get("status").and_then(serde_json::Value::as_str) != Some("found") {
+        return None;
+    }
+    if object.get("source").and_then(serde_json::Value::as_str) != Some(WEATHER_SOURCE) {
+        return None;
+    }
+    let hour = object.get("hour").and_then(serde_json::Value::as_str)?;
+    if !is_archived_day(hour.get(..10)?, system_today()) {
+        return None;
+    }
+    // The record does not name day or night, but a clear night is the only one with a moon.
+    let is_night = object.get("emoji").and_then(serde_json::Value::as_str) == Some(NIGHT_EMOJI);
+    let weather = Weather {
+        temperature_c: object.get("temperature_c").and_then(parse_temperature),
+        wmo_code: object.get("wmo_code").and_then(parse_wmo_code),
+        humidity_percent: object.get("humidity_percent").and_then(parse_humidity),
+        precipitation_mm: object.get("precipitation_mm").and_then(parse_precipitation),
+        is_day: is_night.then_some(false),
+    };
+    has_measurement(&weather).then(|| record_from_weather(hour, weather))
+}
+
+fn apply_previous(doc: &mut Document, previous: Option<&Previous>) {
     let Some(previous) = previous else {
         return;
     };
@@ -604,7 +787,12 @@ fn apply_previous_place(doc: &mut Document, previous: Option<&PreviousPlace>) {
     if is_rounded_from(previous.latitude, latitude)
         && is_rounded_from(previous.longitude, longitude)
     {
-        doc.set_previous_place(previous.place.clone());
+        if let Some(place) = &previous.place {
+            doc.set_previous_place(place.clone());
+        }
+        if let Some(weather) = &previous.weather {
+            doc.set_previous_weather(weather.clone());
+        }
     }
 }
 
@@ -648,6 +836,23 @@ mod tests {
         }
         assert!(!is_rounded_from(48.14, 48.1349));
         assert!(!is_rounded_from(48.1, 48.1349));
+    }
+
+    // photo-insights AC-15: only weather of a day the service covers is reused
+    #[test]
+    fn earlier_weather_outside_the_archive_is_not_reused() {
+        let reused = |day: &str| {
+            parse_previous_weather(&serde_json::json!({
+                "status": "found",
+                "source": WEATHER_SOURCE,
+                "hour": format!("{day}T12:00:00Z"),
+                "temperature_c": 20.0,
+            }))
+            .is_some()
+        };
+        assert!(reused("2010-08-01"));
+        assert!(!reused("1939-12-31"));
+        assert!(!reused(&system_today().to_string()));
     }
 
     #[test]

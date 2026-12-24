@@ -164,8 +164,7 @@ fn json_holds_only_the_count() -> Result<()> {
         bad_root,
         &settings,
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &FailingFaces,
+        &services(&NO_TEXT, &FailingFaces),
     )?;
     assert_eq!(report.processed, 1);
     let value = read_json(&bad_root.join("web/bad.jpg.json"))?;

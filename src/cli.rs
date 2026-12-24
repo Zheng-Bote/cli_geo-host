@@ -33,6 +33,13 @@ pub struct Cli {
     /// Timezone for local times without their own offset (IANA name, UTC or offset).
     #[arg(long)]
     pub timezone: Option<String>,
+    /// Path to the CLIP tag model file (default: next to the program).
+    #[arg(long, value_name = "FILE")]
+    pub tag_model: Option<PathBuf>,
+    /// Ask Open-Meteo for the weather at the capture time; sends the rounded position and the date.
+    /// The free access is for non-commercial use only.
+    #[arg(long)]
+    pub weather: bool,
 }
 
 impl Cli {
@@ -56,6 +63,8 @@ impl Cli {
             thumbnail_format,
             gps_decimals: self.gps_decimals,
             timezone: self.timezone.clone(),
+            tag_model: self.tag_model.clone(),
+            weather: self.weather,
         })
     }
 }

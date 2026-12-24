@@ -1,9 +1,11 @@
 use super::record::{
-    CountRecord, CountryRecord, FileRecord, GeneratorRecord, LocationRecord, MetadataRecord,
-    PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord, RedactionStatus, TextRecord,
-    ThumbnailItem, ThumbnailsRecord, TimelineRecord, SCHEMA_VERSION,
+    CountRecord, CountryRecord, DuplicatesRecord, FileRecord, GeneratorRecord, LocationRecord,
+    MetadataRecord, PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord, RedactionStatus,
+    TagsRecord, TextRecord, ThumbnailItem, ThumbnailsRecord, TimelineRecord, WeatherRecord,
+    WeatherStatus, SCHEMA_VERSION,
 };
-use super::{ImageFormat, Settings, StageId, Status, ThumbnailFormat, Warning};
+use super::{Fingerprint, ImageFormat, Settings, StageId, Status, ThumbnailFormat, Warning};
+use image::GenericImageView;
 use jiff::Timestamp;
 use std::collections::BTreeMap;
 use std::time::SystemTime;
@@ -61,6 +63,53 @@ impl ImageData {
         let index = (usize::try_from(y).ok()? * self.width as usize + usize::try_from(x).ok()?) * 3;
         let bytes = self.rgb.get(index..index + 3)?;
         Some([bytes[0], bytes[1], bytes[2]])
+    }
+}
+
+/// Borrowed view of a crop of an [`ImageData`] without copying the pixels.
+pub struct CropView<'a> {
+    image: &'a ImageData,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+impl<'a> CropView<'a> {
+    /// Creates a view of a rectangle inside `image`.
+    pub fn new(image: &'a ImageData, x: u32, y: u32, width: u32, height: u32) -> Option<Self> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let right = x.checked_add(width)?;
+        let bottom = y.checked_add(height)?;
+        if right > image.width() || bottom > image.height() {
+            return None;
+        }
+        Some(Self {
+            image,
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+}
+
+impl GenericImageView for CropView<'_> {
+    type Pixel = image::Rgb<u8>;
+
+    fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    fn get_pixel(&self, x: u32, y: u32) -> Self::Pixel {
+        let px = self.x.saturating_add(x);
+        let py = self.y.saturating_add(y);
+        match self.image.pixel(px, py) {
+            Some([red, green, blue]) => image::Rgb([red, green, blue]),
+            None => image::Rgb([0, 0, 0]),
+        }
     }
 }
 
@@ -201,7 +250,12 @@ pub struct Document {
     place: PlaceRecord,
     previous_place: Option<PlaceRecord>,
     country: CountryRecord,
+    tags: TagsRecord,
+    duplicates: DuplicatesRecord,
+    fingerprint: Option<Fingerprint>,
     timeline: TimelineRecord,
+    weather: WeatherRecord,
+    previous_weather: Option<WeatherRecord>,
     text_status: Status,
     text_items: Vec<String>,
     plate_status: Status,
@@ -252,7 +306,12 @@ impl Document {
             place: PlaceRecord::empty(Status::Undetermined),
             previous_place: None,
             country: CountryRecord::empty(Status::Undetermined),
+            tags: TagsRecord::empty(Status::Undetermined),
+            duplicates: DuplicatesRecord::empty(Status::Undetermined),
+            fingerprint: None,
             timeline: TimelineRecord::empty(Status::Undetermined),
+            weather: WeatherRecord::empty(WeatherStatus::Undetermined),
+            previous_weather: None,
             text_status: Status::Undetermined,
             text_items: Vec::new(),
             plate_status: Status::Undetermined,
@@ -360,9 +419,29 @@ impl Document {
         &self.country
     }
 
+    /// Tag result of the ai-tagging stage.
+    pub fn tags(&self) -> &TagsRecord {
+        &self.tags
+    }
+
+    /// Duplicate comparison result of the duplicate stage.
+    pub fn duplicates(&self) -> &DuplicatesRecord {
+        &self.duplicates
+    }
+
+    /// In-memory fingerprint of the duplicate stage.
+    pub fn fingerprint(&self) -> Option<&Fingerprint> {
+        self.fingerprint.as_ref()
+    }
+
     /// Timeline result of the timeline stage.
     pub fn timeline(&self) -> &TimelineRecord {
         &self.timeline
+    }
+
+    /// Weather result of the weather-enrich stage.
+    pub fn weather(&self) -> &WeatherRecord {
+        &self.weather
     }
 
     /// Raw EXIF DateTimeOriginal value.
@@ -443,6 +522,11 @@ impl Document {
     /// Previous service place passed in by the pipeline, if it matches this run.
     pub(crate) fn previous_place(&self) -> Option<&PlaceRecord> {
         self.previous_place.as_ref()
+    }
+
+    /// Previous service weather passed in by the pipeline, if coordinates match.
+    pub(crate) fn previous_weather(&self) -> Option<&WeatherRecord> {
+        self.previous_weather.as_ref()
     }
 
     /// The only way to obtain an image for thumbnails. With redaction enabled
@@ -545,8 +629,29 @@ impl Document {
         self.country = country;
     }
 
+    pub(crate) fn set_tags(&mut self, tags: TagsRecord) {
+        self.tags = tags;
+    }
+
+    pub(crate) fn set_duplicates(&mut self, duplicates: DuplicatesRecord) {
+        self.duplicates = duplicates;
+    }
+
+    pub(crate) fn set_fingerprint(&mut self, fingerprint: Fingerprint) {
+        self.fingerprint = Some(fingerprint);
+    }
+
     pub(crate) fn set_timeline(&mut self, timeline: TimelineRecord) {
         self.timeline = timeline;
+    }
+
+    pub(crate) fn set_weather(&mut self, weather: WeatherRecord) {
+        self.weather = weather;
+    }
+
+    /// Stores previous weather for the weather-enrich stage.
+    pub fn set_previous_weather(&mut self, weather: WeatherRecord) {
+        self.previous_weather = Some(weather);
     }
 
     pub(crate) fn set_raw_times(&mut self, times: RawTimeData) {
@@ -648,7 +753,10 @@ impl Document {
                 place: self.place.clone(),
             },
             country: self.country.clone(),
+            tags: self.tags.clone(),
+            duplicates: self.duplicates.clone(),
             timeline: self.timeline.clone(),
+            weather: self.weather.clone(),
             text: TextRecord {
                 status: self.text_status,
                 items: self.text_items.clone(),
