@@ -14,6 +14,12 @@ pub enum StageId {
     CountryFlag,
     #[serde(rename = "timeline")]
     Timeline,
+    #[serde(rename = "ocr-text")]
+    OcrText,
+    #[serde(rename = "face-detection")]
+    FaceDetection,
+    #[serde(rename = "privacy-redact")]
+    PrivacyRedact,
     #[serde(rename = "thumbnail")]
     Thumbnail,
 }
@@ -27,6 +33,9 @@ impl StageId {
             StageId::ReverseGeo => "reversegeo",
             StageId::CountryFlag => "countryflag",
             StageId::Timeline => "timeline",
+            StageId::OcrText => "ocr-text",
+            StageId::FaceDetection => "face-detection",
+            StageId::PrivacyRedact => "privacy-redact",
             StageId::Thumbnail => "thumbnail",
         }
     }

@@ -20,6 +20,8 @@ fn stage_order_is_fixed() -> Result<()> {
             StageId::ReverseGeo,
             StageId::CountryFlag,
             StageId::Timeline,
+            StageId::OcrText,
+            StageId::FaceDetection,
             StageId::Thumbnail,
         ]
     );

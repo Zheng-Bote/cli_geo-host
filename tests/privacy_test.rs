@@ -54,6 +54,8 @@ fn no_thumbnail_without_no_redact() -> Result<()> {
     let context = StageContext {
         settings: &settings,
         places: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
     };
     let bytes = fs::read(fixture_path("formats/apollo11.png"))?;
     let mut doc = Document::new("a.png".to_owned(), bytes, None, settings.clone());
@@ -129,6 +131,8 @@ fn no_paths_serials_or_exact_coordinates() -> Result<()> {
     let context = StageContext {
         settings: &settings,
         places: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
     };
     let mut doc = Document::new("photo.jpg".to_owned(), jpeg.clone(), None, settings.clone());
     Metadata.run(&mut doc, &context)?;
@@ -265,6 +269,8 @@ fn gps_block_without_position() -> Result<()> {
     let context = StageContext {
         settings: &settings,
         places: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
     };
     let jpeg = jpeg_with_metadata(&base, &metadata)?;
     let mut doc = Document::new("photo.jpg".to_owned(), jpeg, None, settings.clone());

@@ -1,7 +1,7 @@
 use super::record::{
-    CountryRecord, FileRecord, GeneratorRecord, LocationRecord, MetadataRecord, PhotoRecord,
-    PlaceRecord, RawMetadataRecord, RedactionRecord, RedactionStatus, ThumbnailItem,
-    ThumbnailsRecord, TimelineRecord, SCHEMA_VERSION,
+    CountRecord, CountryRecord, FileRecord, GeneratorRecord, LocationRecord, MetadataRecord,
+    PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord, RedactionStatus, TextRecord,
+    ThumbnailItem, ThumbnailsRecord, TimelineRecord, SCHEMA_VERSION,
 };
 use super::{ImageFormat, Settings, StageId, Status, ThumbnailFormat, Warning};
 use jiff::Timestamp;
@@ -56,6 +56,64 @@ impl ImageData {
         let index = (usize::try_from(y).ok()? * self.width as usize + usize::try_from(x).ok()?) * 3;
         let bytes = self.rgb.get(index..index + 3)?;
         Some([bytes[0], bytes[1], bytes[2]])
+    }
+}
+
+/// Pixel rectangle in the upright working image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Region {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Region {
+    /// Creates a rectangle from its top-left corner and size.
+    pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// Right edge (exclusive).
+    pub const fn right(&self) -> u32 {
+        self.x.saturating_add(self.width)
+    }
+
+    /// Bottom edge (exclusive).
+    pub const fn bottom(&self) -> u32 {
+        self.y.saturating_add(self.height)
+    }
+
+    /// Area in pixels.
+    pub const fn area(&self) -> u64 {
+        self.width as u64 * self.height as u64
+    }
+
+    /// Overlapping rectangle, if the two rectangles intersect.
+    pub fn intersection(&self, other: &Region) -> Option<Region> {
+        let x0 = self.x.max(other.x);
+        let y0 = self.y.max(other.y);
+        let x1 = self.right().min(other.right());
+        let y1 = self.bottom().min(other.bottom());
+        if x1 <= x0 || y1 <= y0 {
+            None
+        } else {
+            Some(Region::new(x0, y0, x1 - x0, y1 - y0))
+        }
+    }
+
+    /// Smallest rectangle containing both rectangles.
+    pub fn union(&self, other: &Region) -> Region {
+        let x0 = self.x.min(other.x);
+        let y0 = self.y.min(other.y);
+        let x1 = self.right().max(other.right());
+        let y1 = self.bottom().max(other.bottom());
+        Region::new(x0, y0, x1 - x0, y1 - y0)
     }
 }
 
@@ -130,6 +188,7 @@ pub struct Document {
     raw_exif: BTreeMap<String, serde_json::Value>,
     raw_iptc: BTreeMap<String, serde_json::Value>,
     raw_xmp: BTreeMap<String, serde_json::Value>,
+    serials: Vec<String>,
     location_status: Status,
     exact_latitude: Option<f64>,
     exact_longitude: Option<f64>,
@@ -138,6 +197,12 @@ pub struct Document {
     previous_place: Option<PlaceRecord>,
     country: CountryRecord,
     timeline: TimelineRecord,
+    text_status: Status,
+    text_items: Vec<String>,
+    plate_status: Status,
+    plate_regions: Vec<Region>,
+    faces_status: Status,
+    face_regions: Vec<Region>,
     exif_date_time_original: Option<String>,
     exif_offset_time_original: Option<String>,
     exif_date_time_digitized: Option<String>,
@@ -174,6 +239,7 @@ impl Document {
             raw_exif: BTreeMap::new(),
             raw_iptc: BTreeMap::new(),
             raw_xmp: BTreeMap::new(),
+            serials: Vec::new(),
             location_status: Status::Undetermined,
             exact_latitude: None,
             exact_longitude: None,
@@ -182,6 +248,12 @@ impl Document {
             previous_place: None,
             country: CountryRecord::empty(Status::Undetermined),
             timeline: TimelineRecord::empty(Status::Undetermined),
+            text_status: Status::Undetermined,
+            text_items: Vec::new(),
+            plate_status: Status::Undetermined,
+            plate_regions: Vec::new(),
+            faces_status: Status::Undetermined,
+            face_regions: Vec::new(),
             exif_date_time_original: None,
             exif_offset_time_original: None,
             exif_date_time_digitized: None,
@@ -323,6 +395,26 @@ impl Document {
         self.xmp_create_date.as_deref()
     }
 
+    /// Serial numbers found in metadata, kept only in memory for text cleanup.
+    pub(crate) fn serials(&self) -> &[String] {
+        &self.serials
+    }
+
+    /// Upright working image, if the image stage has run.
+    pub(crate) fn working_image(&self) -> Option<&ImageData> {
+        self.working_image.as_ref()
+    }
+
+    /// Face regions kept in memory for redaction.
+    pub(crate) fn face_regions(&self) -> &[Region] {
+        &self.face_regions
+    }
+
+    /// Plate regions kept in memory for redaction.
+    pub(crate) fn plate_regions(&self) -> &[Region] {
+        &self.plate_regions
+    }
+
     /// Previous service place passed in by the pipeline, if it matches this run.
     pub(crate) fn previous_place(&self) -> Option<&PlaceRecord> {
         self.previous_place.as_ref()
@@ -377,6 +469,25 @@ impl Document {
         self.raw_exif = exif;
         self.raw_iptc = iptc;
         self.raw_xmp = xmp;
+    }
+
+    pub(crate) fn set_serials(&mut self, serials: Vec<String>) {
+        self.serials = serials;
+    }
+
+    pub(crate) fn set_text(&mut self, status: Status, items: Vec<String>) {
+        self.text_status = status;
+        self.text_items = items;
+    }
+
+    pub(crate) fn set_plates(&mut self, status: Status, regions: Vec<Region>) {
+        self.plate_status = status;
+        self.plate_regions = regions;
+    }
+
+    pub(crate) fn set_faces(&mut self, status: Status, regions: Vec<Region>) {
+        self.faces_status = status;
+        self.face_regions = regions;
     }
 
     pub(crate) fn set_location(
@@ -502,6 +613,18 @@ impl Document {
             },
             country: self.country.clone(),
             timeline: self.timeline.clone(),
+            text: TextRecord {
+                status: self.text_status,
+                items: self.text_items.clone(),
+            },
+            faces: CountRecord {
+                status: self.faces_status,
+                count: count_for(self.faces_status, self.face_regions().len()),
+            },
+            plates: CountRecord {
+                status: self.plate_status,
+                count: count_for(self.plate_status, self.plate_regions().len()),
+            },
             redaction: RedactionRecord { status: redaction },
             thumbnails: ThumbnailsRecord {
                 status: self.thumbnails_status,
@@ -509,6 +632,14 @@ impl Document {
             },
             warnings: self.warnings.clone(),
         })
+    }
+}
+
+fn count_for(status: Status, count: usize) -> Option<usize> {
+    match status {
+        Status::Found => Some(count),
+        Status::None => Some(0),
+        Status::Undetermined => None,
     }
 }
 

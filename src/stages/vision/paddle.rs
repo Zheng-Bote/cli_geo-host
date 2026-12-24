@@ -1,29 +1,28 @@
-//! Built-in OCR engine: PaddleOCR PP-OCRv5 mobile text detection and Latin recognition
-//! (Apache-2.0) run with the pure-Rust inference engine `rten` inside the plugin component
-//! (ADR 0009).
-//!
-//! Detection yields a probability map; connected areas above a threshold become axis-aligned
-//! boxes, which are merged into text lines and read with CTC decoding against the model's own
-//! character dictionary (836 characters including umlauts and ß). Images are decoded without
-//! applying the EXIF orientation; rotated or curved text is not straightened.
+//! Built-in OCR engine: PP-OCRv5 mobile text detection and Latin recognition (Apache-2.0)
+//! run with `rten` (ADR 0006, ADR 0007).
 
-use crate::OcrEngine;
-use flagme_sdk::{BoundingBox, OcrInfo, TextRegion};
-use image::{ImageFormat, RgbImage};
+use super::single_threaded;
+use super::tiles::{self, Tile};
+use crate::model::ImageData;
+use crate::stages::ports::{Region, TextReader, TextRegion, VisionError};
+use image::imageops::FilterType;
 use rten::{Model, Value};
 use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, Tensor};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
-/// Embedded detection model (see `models/SOURCE.md`).
-pub static DET_MODEL: &[u8] = include_bytes!("../models/PP-OCRv5_mobile_det.onnx");
+/// Embedded detection model (see `data/models/SOURCES.md`).
+pub static DET_MODEL: &[u8] = include_bytes!("../../../data/models/PP-OCRv5_mobile_det.onnx");
 /// Embedded Latin recognition model.
-pub static REC_MODEL: &[u8] = include_bytes!("../models/latin_PP-OCRv5_mobile_rec.onnx");
+pub static REC_MODEL: &[u8] = include_bytes!("../../../data/models/latin_PP-OCRv5_mobile_rec.onnx");
 /// Configuration of the recognition model; holds the character dictionary.
-pub static REC_CONFIG: &str = include_str!("../models/latin_PP-OCRv5_mobile_rec.yml");
-/// Value of `OcrEngine::name`.
-pub const ENGINE_NAME: &str = "paddleocr-v5-mobile-latin";
+pub static REC_CONFIG: &str = include_str!("../../../data/models/latin_PP-OCRv5_mobile_rec.yml");
 /// Number of characters in the dictionary of the Latin model.
 pub const DICTIONARY_LEN: usize = 836;
+/// Maximum text lines read per photo.
+pub const MAX_LINES: usize = 1000;
+/// Maximum width of a line passed to the recognition model.
+pub const MAX_LINE_WIDTH: u32 = 3200;
 
 pub const DET_LONG_SIDE: f32 = 960.0;
 pub const DET_THRESH: f32 = 0.3;
@@ -37,8 +36,9 @@ pub const LINE_MAX_GAP: f32 = 0.8;
 
 const DET_MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const DET_STD: [f32; 3] = [0.229, 0.224, 0.225];
+const EDGE_EPSILON: f32 = 0.5;
 
-/// A text box in original-image pixels with its detection score.
+/// A text box in tile pixels with its detection score.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Rect {
     x0: f32,
@@ -52,9 +52,10 @@ impl Rect {
     fn height(&self) -> f32 {
         self.y1 - self.y0
     }
-    fn v_overlap(&self, o: &Rect) -> f32 {
-        let overlap = (self.y1.min(o.y1) - self.y0.max(o.y0)).max(0.0);
-        overlap / self.height().min(o.height()).max(1.0)
+
+    fn v_overlap(&self, other: &Rect) -> f32 {
+        let overlap = (self.y1.min(other.y1) - self.y0.max(other.y0)).max(0.0);
+        overlap / self.height().min(other.height()).max(1.0)
     }
 }
 
@@ -95,29 +96,10 @@ pub fn load_dictionary(config: &str) -> Result<Vec<String>, String> {
     Ok(dict)
 }
 
-/// `true` if an end-of-image marker (`FF D9`) follows the first start-of-scan marker (`FF DA`).
-/// Copied from `face-detection` on purpose: plugins must not depend on each other.
-fn jpeg_is_complete(data: &[u8]) -> bool {
-    let Some(sos) = data.windows(2).position(|w| w == [0xFF, 0xDA]) else {
-        return false;
-    };
-    data[sos + 2..].windows(2).any(|w| w == [0xFF, 0xD9])
-}
-
-fn decode(image: &[u8]) -> Result<RgbImage, String> {
-    let format = image::guess_format(image).map_err(|e| format!("unknown image format: {}", e))?;
-    if !matches!(format, ImageFormat::Jpeg | ImageFormat::Png) {
-        return Err(format!("unsupported image format {:?}", format));
-    }
-    if format == ImageFormat::Jpeg && !jpeg_is_complete(image) {
-        return Err(
-            "cannot decode Jpeg image: truncated (no end-of-image marker after the scan data)"
-                .to_string(),
-        );
-    }
-    image::load_from_memory_with_format(image, format)
-        .map(|i| i.to_rgb8())
-        .map_err(|e| format!("cannot decode {:?} image: {}", format, e))
+fn load_model(bytes: &'static [u8], name: &str) -> Result<Model, VisionError> {
+    catch_unwind(AssertUnwindSafe(|| Model::load_static_slice(bytes)))
+        .map_err(|_| VisionError::Unavailable(format!("cannot load {name}: loader panicked")))?
+        .map_err(|error| VisionError::Unavailable(format!("cannot load {name}: {error}")))
 }
 
 /// PP-OCRv5 mobile OCR engine for Latin script.
@@ -129,22 +111,39 @@ pub struct PaddleOcrEngine {
 
 impl PaddleOcrEngine {
     /// Loads both embedded models and the dictionary.
-    pub fn new() -> Result<Self, String> {
-        let det = Model::load_static_slice(DET_MODEL)
-            .map_err(|e| format!("cannot load detection model: {}", e))?;
-        let rec = Model::load_static_slice(REC_MODEL)
-            .map_err(|e| format!("cannot load recognition model: {}", e))?;
-        let dict = load_dictionary(REC_CONFIG)?;
+    pub fn new() -> Result<Self, VisionError> {
+        let det = load_model(DET_MODEL, "text detection model")?;
+        let rec = load_model(REC_MODEL, "text recognition model")?;
+        let dict = load_dictionary(REC_CONFIG).map_err(VisionError::Unavailable)?;
         Ok(Self { det, rec, dict })
     }
 
-    /// Text boxes in original pixels, unsorted.
-    fn detect(&self, img: &RgbImage) -> Result<Vec<Rect>, String> {
-        let (w, h) = img.dimensions();
+    fn run_tensor(
+        &self,
+        model: &Model,
+        input: NdTensor<f32, 4>,
+        label: &str,
+    ) -> Result<Tensor<f32>, VisionError> {
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            model.run_one(Value::from(input).into(), Some(single_threaded()))
+        }));
+        let output = result
+            .map_err(|_| VisionError::Inference(format!("{label} panicked")))?
+            .map_err(|error| VisionError::Inference(format!("{label} failed: {error}")))?;
+        output.try_into().map_err(|error| {
+            VisionError::Inference(format!("unexpected {label} output: {error:?}"))
+        })
+    }
+
+    /// Text boxes in tile pixels, unsorted.
+    fn detect(&self, image: &ImageData, tile: Tile) -> Result<Vec<Rect>, VisionError> {
+        let view = tiles::CropView::from_tile(image, tile)
+            .ok_or_else(|| VisionError::Inference("invalid text detection tile".to_owned()))?;
+        let (w, h) = (tile.width, tile.height);
         let ratio = DET_LONG_SIDE / w.max(h) as f32;
         let side = |s: u32| (((s as f32 * ratio) / 32.0).round() as u32 * 32).max(32);
         let (rw, rh) = (side(w), side(h));
-        let resized = image::imageops::resize(img, rw, rh, image::imageops::FilterType::Triangle);
+        let resized = image::imageops::resize(&view, rw, rh, FilterType::Triangle);
         let mut input = NdTensor::<f32, 4>::zeros([1, 3, rh as usize, rw as usize]);
         for (x, y, p) in resized.enumerate_pixels() {
             let bgr = [p[2], p[1], p[0]];
@@ -153,21 +152,19 @@ impl PaddleOcrEngine {
                     (bgr[c] as f32 / 255.0 - DET_MEAN[c]) / DET_STD[c];
             }
         }
-        let out = self
-            .det
-            .run_one(Value::from(input).into(), None)
-            .map_err(|e| format!("text detection failed: {}", e))?;
-        let map: Tensor<f32> = out
-            .try_into()
-            .map_err(|e| format!("unexpected detection output: {:?}", e))?;
+        let map = self.run_tensor(&self.det, input, "text detection")?;
         let shape = map.shape().to_vec();
         if shape.len() != 4 {
-            return Err(format!("unexpected detection output shape {:?}", shape));
+            return Err(VisionError::Inference(format!(
+                "unexpected detection output shape {shape:?}"
+            )));
         }
         let (ph, pw) = (shape[2], shape[3]);
         let prob = map.to_vec();
         if prob.len() < ph * pw {
-            return Err("detection output too small".to_string());
+            return Err(VisionError::Inference(
+                "detection output is too small".to_owned(),
+            ));
         }
         let (sx, sy) = (w as f32 / pw as f32, h as f32 / ph as f32);
         let mut seen = vec![false; ph * pw];
@@ -227,45 +224,46 @@ impl PaddleOcrEngine {
     }
 
     /// Reads one line; returns the text and its mean character probability.
-    fn read(&self, img: &RgbImage, r: &Rect) -> Result<(String, f32), String> {
-        let (x0, y0) = (r.x0.floor() as u32, r.y0.floor() as u32);
-        let cw = (r.x1.ceil() as u32)
-            .min(img.width())
-            .saturating_sub(x0)
-            .max(1);
-        let ch = (r.y1.ceil() as u32)
-            .min(img.height())
-            .saturating_sub(y0)
-            .max(1);
-        let crop = image::imageops::crop_imm(img, x0, y0, cw, ch).to_image();
-        let width = ((REC_HEIGHT as f32 * cw as f32 / ch as f32).ceil() as u32).max(1);
-        let tensor_w = width.max(REC_MIN_WIDTH);
-        let resized = image::imageops::resize(
-            &crop,
-            width,
-            REC_HEIGHT,
-            image::imageops::FilterType::Triangle,
-        );
-        let mut input = NdTensor::<f32, 4>::zeros([1, 3, REC_HEIGHT as usize, tensor_w as usize]);
+    fn read_line(
+        &self,
+        image: &ImageData,
+        tile: Tile,
+        rect: &Rect,
+    ) -> Result<(String, f32), VisionError> {
+        let x0 = (rect.x0.floor() as u32).min(tile.width.saturating_sub(1));
+        let y0 = (rect.y0.floor() as u32).min(tile.height.saturating_sub(1));
+        let x1 = (rect.x1.ceil() as u32).clamp(x0 + 1, tile.width);
+        let y1 = (rect.y1.ceil() as u32).clamp(y0 + 1, tile.height);
+        let cw = x1 - x0;
+        let ch = y1 - y0;
+        let crop = tiles::CropView::new(image, tile.x + x0, tile.y + y0, cw, ch)
+            .ok_or_else(|| VisionError::Inference("invalid text line crop".to_owned()))?;
+        let line_width =
+            ((REC_HEIGHT as f32 * cw as f32 / ch as f32).ceil() as u32).clamp(1, MAX_LINE_WIDTH);
+        let tensor_width = line_width.max(REC_MIN_WIDTH);
+        let resized = image::imageops::resize(&crop, line_width, REC_HEIGHT, FilterType::Triangle);
+        let mut input =
+            NdTensor::<f32, 4>::zeros([1, 3, REC_HEIGHT as usize, tensor_width as usize]);
         for (x, y, p) in resized.enumerate_pixels() {
             let bgr = [p[2], p[1], p[0]];
             for c in 0..3 {
                 input[[0, c, y as usize, x as usize]] = (bgr[c] as f32 / 255.0 - 0.5) / 0.5;
             }
         }
-        let out = self
-            .rec
-            .run_one(Value::from(input).into(), None)
-            .map_err(|e| format!("text recognition failed: {}", e))?;
-        let probs: Tensor<f32> = out
-            .try_into()
-            .map_err(|e| format!("unexpected recognition output: {:?}", e))?;
+        let probs = self.run_tensor(&self.rec, input, "text recognition")?;
         let shape = probs.shape().to_vec();
         if shape.len() != 3 || shape[2] != self.dict.len() + 2 {
-            return Err(format!("unexpected recognition output shape {:?}", shape));
+            return Err(VisionError::Inference(format!(
+                "unexpected recognition output shape {shape:?}"
+            )));
         }
         let (steps, classes) = (shape[1], shape[2]);
         let v = probs.to_vec();
+        if v.len() < steps * classes {
+            return Err(VisionError::Inference(
+                "recognition output is too small".to_owned(),
+            ));
+        }
         let (mut text, mut confidences, mut last) = (String::new(), Vec::new(), 0usize);
         for step in 0..steps {
             let row = &v[step * classes..(step + 1) * classes];
@@ -278,7 +276,7 @@ impl PaddleOcrEngine {
                 );
             if idx != 0 && idx != last {
                 text.push_str(if idx <= self.dict.len() {
-                    &self.dict[idx - 1]
+                    self.dict[idx - 1].as_str()
                 } else {
                     " "
                 });
@@ -345,79 +343,62 @@ fn merge_lines(mut rects: Vec<Rect>) -> Vec<Rect> {
         .collect()
 }
 
-impl OcrEngine for PaddleOcrEngine {
-    fn name(&self) -> &str {
-        ENGINE_NAME
-    }
+fn touches_inner_tile_edge(width: u32, height: u32, tile: Tile, rect: &Rect) -> bool {
+    let left = tile.x > 0 && rect.x0 <= EDGE_EPSILON;
+    let top = tile.y > 0 && rect.y0 <= EDGE_EPSILON;
+    let right = tile.x + tile.width < width && rect.x1 >= tile.width as f32 - EDGE_EPSILON;
+    let bottom = tile.y + tile.height < height && rect.y1 >= tile.height as f32 - EDGE_EPSILON;
+    left || top || right || bottom
+}
 
-    fn recognize(&self, image: &[u8]) -> Result<OcrInfo, String> {
-        self.recognize_limited(image, usize::MAX)
-            .map(|(info, _)| info)
+fn line_to_region(width: u32, height: u32, tile: Tile, rect: &Rect) -> Option<Region> {
+    let left = (tile.x as f32 + rect.x0).floor().clamp(0.0, width as f32) as u32;
+    let top = (tile.y as f32 + rect.y0).floor().clamp(0.0, height as f32) as u32;
+    let right = (tile.x as f32 + rect.x1).ceil().clamp(0.0, width as f32) as u32;
+    let bottom = (tile.y as f32 + rect.y1).ceil().clamp(0.0, height as f32) as u32;
+    if right > left && bottom > top {
+        Some(Region::new(left, top, right - left, bottom - top))
+    } else {
+        None
     }
+}
 
-    fn recognize_limited(
-        &self,
-        image: &[u8],
-        max_regions: usize,
-    ) -> Result<(OcrInfo, Option<usize>), String> {
-        let img = decode(image)?;
-        let (w, h) = (img.width() as f32, img.height() as f32);
-        if w == 0.0 || h == 0.0 {
-            return Err("empty image".to_string());
+impl TextReader for PaddleOcrEngine {
+    fn read(&self, image: &ImageData) -> Result<Vec<TextRegion>, VisionError> {
+        let (width, height) = (image.width(), image.height());
+        if width == 0 || height == 0 {
+            return Err(VisionError::EmptyImage);
         }
-        let mut lines = merge_lines(self.detect(&img)?);
-        let found = lines.len();
-        let truncated = if found > max_regions {
-            // Keep the most confident lines, then restore the reading order.
-            let mut ranked: Vec<(usize, f32)> = lines
-                .iter()
-                .enumerate()
-                .map(|(i, l)| (i, l.score))
-                .collect();
-            ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-            let mut keep: Vec<usize> = ranked
-                .into_iter()
-                .take(max_regions)
-                .map(|(i, _)| i)
-                .collect();
-            keep.sort_unstable();
-            lines = keep.into_iter().map(|i| lines[i]).collect();
-            Some(found)
-        } else {
-            None
-        };
-        let mut regions = Vec::with_capacity(lines.len());
-        for l in &lines {
-            let (text, confidence) = self.read(&img, l)?;
-            if text.is_empty() {
-                continue;
+        let mut passes = Vec::new();
+        let mut total_lines = 0usize;
+        let tile_list = tiles::tiles(width, height, DET_LONG_SIDE as u32);
+        for (index, tile) in tile_list.into_iter().enumerate() {
+            let lines = merge_lines(self.detect(image, tile)?);
+            total_lines = total_lines.saturating_add(lines.len());
+            if total_lines > MAX_LINES {
+                return Err(VisionError::TooManyLines { limit: MAX_LINES });
             }
-            let x = (l.x0 / w).clamp(0.0, 1.0);
-            let y = (l.y0 / h).clamp(0.0, 1.0);
-            regions.push(TextRegion {
-                text,
-                confidence,
-                bbox: BoundingBox {
-                    x,
-                    y,
-                    width: (l.x1 / w).clamp(0.0, 1.0) - x,
-                    height: (l.y1 / h).clamp(0.0, 1.0) - y,
-                },
-            });
+            passes.push((tile, index > 0, lines));
         }
-        let combined_text = regions
-            .iter()
-            .map(|r| r.text.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        Ok((
-            OcrInfo {
-                combined_text,
-                regions,
-                primary_language: None,
-            },
-            truncated,
-        ))
+        let mut regions = Vec::new();
+        for (tile, is_tile, lines) in passes {
+            for line in &lines {
+                let (text, confidence) = self.read_line(image, tile, line)?;
+                if text.is_empty() {
+                    continue;
+                }
+                let clipped = is_tile && touches_inner_tile_edge(width, height, tile, line);
+                if let Some(region) = line_to_region(width, height, tile, line) {
+                    regions.push(TextRegion {
+                        region,
+                        text,
+                        confidence,
+                        clipped,
+                    });
+                }
+            }
+        }
+        Ok(regions)
     }
 }
 

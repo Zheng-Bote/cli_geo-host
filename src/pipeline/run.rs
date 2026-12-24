@@ -7,12 +7,15 @@ use crate::model::{
     Document, ModelError, PlaceRecord, RecordError, Settings, StageId, SCHEMA_VERSION,
 };
 use crate::stages::countryflag::CountryFlag;
+use crate::stages::face_detection::FaceDetection;
 use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
 use crate::stages::metadata::Metadata;
-use crate::stages::ports::{PlaceService, Stage, StageContext, StageError};
+use crate::stages::ocr_text::OcrText;
+use crate::stages::ports::{FaceFinder, PlaceService, Stage, StageContext, StageError, TextReader};
 use crate::stages::reversegeo::ReverseGeo;
 use crate::stages::thumbnail::Thumbnail;
 use crate::stages::timeline::Timeline;
+use crate::stages::vision::{LazyFaceFinder, LazyTextReader};
 use jiff::Timestamp;
 use serde::Deserialize;
 use std::any::Any;
@@ -33,6 +36,8 @@ pub const PIXEL_BUDGET: u64 = 150_000_000;
 /// Maximum size of all original files held in memory at the same time.
 const FILE_BUDGET: u64 = MAX_FILE_BYTES;
 const MAX_OLD_JSON_BYTES: u64 = 8 * 1024 * 1024;
+/// Maximum number of photos running through the recognition models at once.
+pub const MAX_PARALLEL_MODEL_RUNS: usize = 4;
 
 #[derive(Debug, Deserialize)]
 struct OldRecord {
@@ -186,6 +191,53 @@ struct Budgets {
     pixels: Budget,
 }
 
+struct ModelSlots {
+    limit: usize,
+    active: Mutex<usize>,
+    ready: Condvar,
+}
+
+impl ModelSlots {
+    fn new() -> Self {
+        Self {
+            limit: MAX_PARALLEL_MODEL_RUNS,
+            active: Mutex::new(0),
+            ready: Condvar::new(),
+        }
+    }
+
+    fn acquire(&self) -> ModelSlotGuard<'_> {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        while *active >= self.limit {
+            active = self
+                .ready
+                .wait(active)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        *active += 1;
+        ModelSlotGuard { slots: self }
+    }
+}
+
+struct ModelSlotGuard<'a> {
+    slots: &'a ModelSlots,
+}
+
+impl Drop for ModelSlotGuard<'_> {
+    fn drop(&mut self) {
+        let mut active = self
+            .slots
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *active = active.saturating_sub(1);
+        self.slots.ready.notify_one();
+    }
+}
+
 struct PhotoTarget {
     web: PathBuf,
     name: String,
@@ -193,6 +245,22 @@ struct PhotoTarget {
 
 /// Runs the pipeline on one input path, reporting each finished photo to `on_photo`.
 pub fn run<F>(input: &Path, settings: &Settings, on_photo: &mut F) -> Result<RunReport, RunError>
+where
+    F: FnMut(&PhotoOutcome),
+{
+    let text = LazyTextReader::new();
+    let faces = LazyFaceFinder::new();
+    run_with(input, settings, on_photo, &text, &faces)
+}
+
+/// Runs the pipeline like [`run`] with caller-supplied recognition implementations.
+pub fn run_with<F>(
+    input: &Path,
+    settings: &Settings,
+    on_photo: &mut F,
+    text: &dyn TextReader,
+    faces: &dyn FaceFinder,
+) -> Result<RunReport, RunError>
 where
     F: FnMut(&PhotoOutcome),
 {
@@ -241,6 +309,7 @@ where
         files: Budget::new(FILE_BUDGET),
         pixels: Budget::new(PIXEL_BUDGET),
     };
+    let model_slots = ModelSlots::new();
     let (sender, receiver) = mpsc::channel();
 
     let outcomes = std::thread::scope(|scope| {
@@ -251,6 +320,7 @@ where
             let sender = sender.clone();
             let queue = &queue;
             let budgets = &budgets;
+            let slots = &model_slots;
             scope.spawn(move || loop {
                 let next = {
                     let mut queue = queue
@@ -261,7 +331,7 @@ where
                 let Some(path) = next else {
                     break;
                 };
-                let outcome = process_photo(&path, settings, budgets, places);
+                let outcome = process_photo(&path, settings, budgets, places, slots, text, faces);
                 if sender.send(outcome).is_err() {
                     break;
                 }
@@ -295,9 +365,12 @@ fn process_photo(
     settings: &Settings,
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
+    slots: &ModelSlots,
+    text: &dyn TextReader,
+    faces: &dyn FaceFinder,
 ) -> PhotoOutcome {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        process_photo_attempt(path, settings, budgets, places)
+        process_photo_attempt(path, settings, budgets, places, slots, text, faces)
     }));
     match result {
         Ok(Ok(())) => PhotoOutcome {
@@ -333,6 +406,9 @@ fn process_photo_attempt(
     settings: &Settings,
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
+    slots: &ModelSlots,
+    text: &dyn TextReader,
+    faces: &dyn FaceFinder,
 ) -> Result<(), PhotoError> {
     let target = photo_target(path, settings)?;
     output::check_web_dir(&target.web)?;
@@ -348,7 +424,12 @@ fn process_photo_attempt(
         .and_then(|metadata| metadata.modified().ok());
     let mut doc = Document::new(target.name.clone(), bytes, modified_at, settings.clone());
     let previous = read_previous_place(&target.web, &target.name, settings);
-    let context = StageContext { settings, places };
+    let context = StageContext {
+        settings,
+        places,
+        text,
+        faces,
+    };
     for stage_id in STAGE_ORDER {
         match stage_id {
             StageId::Metadata => {
@@ -359,6 +440,15 @@ fn process_photo_attempt(
             StageId::ReverseGeo => ReverseGeo.run(&mut doc, &context)?,
             StageId::CountryFlag => CountryFlag.run(&mut doc, &context)?,
             StageId::Timeline => Timeline.run(&mut doc, &context)?,
+            StageId::OcrText => {
+                let _slot = slots.acquire();
+                OcrText.run(&mut doc, &context)?;
+            }
+            StageId::FaceDetection => {
+                let _slot = slots.acquire();
+                FaceDetection.run(&mut doc, &context)?;
+            }
+            StageId::PrivacyRedact => {}
             StageId::Thumbnail => Thumbnail.run(&mut doc, &context)?,
         }
     }

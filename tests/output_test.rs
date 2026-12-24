@@ -296,7 +296,7 @@ fn killed_run_leaves_no_partial_files() -> Result<()> {
         expected_thumbnails.insert(format!("{index}.png.16.jpg"));
     }
     let mut interrupted_while_writing = false;
-    for delay in [5u64, 10, 20, 30, 40, 60, 80, 120] {
+    for delay in [0u64, 5, 20, 40, 80, 120, 200, 300, 450] {
         let mut child = Command::new(flagged_bin())
             .args([
                 "--offline".to_owned(),
@@ -310,6 +310,13 @@ fn killed_run_leaves_no_partial_files() -> Result<()> {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()?;
+        // The first run is stopped as soon as it writes, however slow the machine is.
+        while delay == 0 && child.try_wait()?.is_none() {
+            if web.is_dir() && !list_names(&web)?.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
         std::thread::sleep(Duration::from_millis(delay));
         let _ = child.kill();
         let finished = child.wait()?.success();

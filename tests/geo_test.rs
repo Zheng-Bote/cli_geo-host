@@ -563,6 +563,8 @@ fn attribution_in_json() -> Result<()> {
     let context = StageContext {
         settings: &settings,
         places: Some(&service),
+        text: &NO_TEXT,
+        faces: &NO_FACES,
     };
     Metadata.run(&mut doc, &context)?;
     ImageConvert.run(&mut doc, &context)?;
