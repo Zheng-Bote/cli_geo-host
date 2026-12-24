@@ -1,0 +1,6 @@
+/target/
+.DS_Store
+
+# Lokale Betreiber- und Agentenkonfiguration
+/policy.toml
+/.claude/settings.local.json

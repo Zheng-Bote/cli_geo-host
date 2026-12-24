@@ -1,0 +1,489 @@
+{
+  "schema_version": 1,
+  "neutral_core": ".agents",
+  "skills": [
+    {
+      "name": "api-docs",
+      "path": ".agents/skills/api-docs/SKILL.md",
+      "description": "Erstellt und pflegt API-Dokumentation und OpenAPI-Spezifikationen (3.1/3.2): Design-first vs. Code-first, Komponenten/$ref, Beispiele und Fehlerfälle, Security-Schemes, Versionierung, Linting mit Spectral/Redocly, Breaking-Change-Prüfung mit oasdiff und Doku-Generierung. Verwenden bei REST-/HTTP-API-Referenz, OpenAPI-YAML, SDK-/Beispiel-Doku oder API-Doku-Reviews.",
+      "when_to_use": "Verwenden bei REST-/HTTP-API-Referenz, OpenAPI-YAML (3.1/3.2), Spectral/Redocly-Linting, oasdiff-Breaking-Changes oder API-Beispiel-Doku.",
+      "argument_hint": "<openapi-pfad>",
+      "arguments": [
+        "spec_path"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "documentation-d4",
+        "version": "1.1.0"
+      }
+    },
+    {
+      "name": "architecture-diagrams",
+      "path": ".agents/skills/architecture-diagrams/SKILL.md",
+      "description": "Codebasierte Architekturdiagramme mit D2 (TALA) plus C4 System Context mit Structurizr erstellen oder aktualisieren. Hat das Projekt eine arc42-Datei, sind die Diagramme die Bilder von arc42 und die Erklärungen stehen dort. Verwenden bei „Architekturdiagramme“, „D2“, „C4“, „Structurizr“, „arc42 bebildern“ oder wenn ein PR Architektur ändert und Diagramme nachgezogen werden müssen.",
+      "when_to_use": "Verwenden bei Architekturdiagrammen mit D2 (TALA), C4 System Context mit Structurizr, arc42-Bebilderung oder wenn ein PR die Architektur ändert.",
+      "argument_hint": "<zielordner-oder-diagramm>",
+      "arguments": [
+        "zielordner"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "documentation-d1",
+        "version": "1.1.0"
+      }
+    },
+    {
+      "name": "code-review",
+      "path": ".agents/skills/code-review/SKILL.md",
+      "description": "Prüft einen Pull Request auf Fehler, Regressionen, Sicherheitsrisiken, Architekturtreue, fehlende Tests und Abweichungen zwischen Dokumentation und Code. Projektspezifische Regeln stehen in .agents/rules/review-project.md.",
+      "when_to_use": "Verwenden beim unabhängigen, strikt read-only Code- und PR-Review (Logik, Security, CVE-/dev-gate-Triage, Spec-/Architekturtreue, Doku↔Code).",
+      "argument_hint": "<pr-oder-branch>",
+      "arguments": [
+        "pr_or_branch"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Bash"
+      ],
+      "disallowed_tools": [
+        "Write",
+        "Edit"
+      ],
+      "read_only": true,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "review",
+        "version": "1.1.0"
+      }
+    },
+    {
+      "name": "compliance-docs",
+      "path": ".agents/skills/compliance-docs/SKILL.md",
+      "description": "Erstellt und prüft Datenschutz- und Compliance-Dokumentation (insbesondere GDPR-Auditberichte) faktenbasiert aus bereitgestellten Unterlagen. Verwenden bei GDPR-Audit, Compliance-Checkliste, Maßnahmenplan oder Datenschutz-Entwürfen; liefert immer einen Entwurf zur menschlichen Freigabe, keine Rechtsberatung.",
+      "when_to_use": "Verwenden bei GDPR-Auditberichten, Datenschutz-Checklisten, Maßnahmenplänen oder Compliance-Entwürfen aus bereitgestellten Nachweisen.",
+      "argument_hint": "<zieldatei-und-quellen>",
+      "arguments": [
+        "zieldatei",
+        "quellen"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "documentation-d5",
+        "version": "1.1.0"
+      }
+    },
+    {
+      "name": "deja-history",
+      "path": ".agents/skills/deja-history/SKILL.md",
+      "description": "Search the user's past AI coding sessions via the deja MCP tool. Holds settled decisions not written into the repo (naming rules, banned or tried tools, required checks, preferred values). Use before editing, planning, reviewing, recommending, debugging, or claiming something does not exist.",
+      "when_to_use": "Use before first edit, before planning or reviewing, after failures, on concrete identifiers/paths, or before calling work done to recall settled project history.",
+      "argument_hint": "<mode> <query-or-path>",
+      "arguments": [
+        "mode",
+        "query"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "memory",
+        "version": "1.0.0"
+      }
+    },
+    {
+      "name": "deja-search",
+      "path": ".agents/skills/deja-search/SKILL.md",
+      "description": "Search the user's past AI coding sessions with the deja CLI (`deja recall`, `deja --framed blame`, `deja --framed fix`). Holds settled project decisions, naming rules, required checks, and prior debugging history when MCP is unavailable.",
+      "when_to_use": "Use when querying past coding session memory via the deja CLI (`deja recall`, `blame`, `fix`, `trail`) without MCP wiring.",
+      "argument_hint": "<query-or-path>",
+      "arguments": [
+        "query"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "memory",
+        "version": "1.0.0"
+      }
+    },
+    {
+      "name": "docs-information-architecture",
+      "path": ".agents/skills/docs-information-architecture/SKILL.md",
+      "description": "Strukturiert, auditiert und migriert Dokumentation nach Diátaxis (Tutorials, How-to Guides, Referenz, Explanation), plant Docs-Sites (Starlight, Docusaurus, VitePress, MkDocs Material), Navigation, Versionierung, Suche, Redirects und Docs-as-Code-Checks. Verwenden bei unklarer Doku-Struktur, gemischten Seiten, README-Aufteilung, Docs-Site-Konzept oder Doku-für-AI-Konventionen.",
+      "when_to_use": "Verwenden bei Diátaxis-Audit, README-Aufteilung, Docs-Site-Konzept, Navigation, Versionierung, llms.txt oder Doku-für-KI-Struktur.",
+      "argument_hint": "<docs-pfad-oder-thema>",
+      "arguments": [
+        "pfad"
+      ],
+      "license": "MIT",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "documentation-d2",
+        "version": "1.1.0"
+      }
+    },
+    {
+      "name": "docs-review",
+      "path": ".agents/skills/docs-review/SKILL.md",
+      "description": "Prüft Dokumentation systematisch auf Diátaxis-Typverletzungen, Code↔Doku-Drift, veraltete Pfade/Flags/Env-Variablen, gebrochene Links, SVG-/Frontmatter-/Template-Fehler und fehlende Quellen. Verwenden bei Doku-Review, Doku-Audit oder Review von Doku-PRs (strikt read-only).",
+      "when_to_use": "Verwenden bei Doku-Review, Doku-Audit, Prüfung auf Code↔Doku-Drift, Link-/Frontmatter-/SVG-Prüfung oder Review von Doku-PRs (strikt read-only).",
+      "argument_hint": "<pr-oder-doku-pfad>",
+      "arguments": [
+        "target"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Bash"
+      ],
+      "disallowed_tools": [
+        "Write",
+        "Edit"
+      ],
+      "read_only": true,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "documentation-d7",
+        "version": "1.1.0"
+      }
+    },
+    {
+      "name": "documentation",
+      "path": ".agents/skills/documentation/SKILL.md",
+      "description": "Zentraler Einstiegspunkt für alle Dokumentationsaufgaben in agent-kit. Klassifiziert eine Doku-Aufgabe nach Disziplin D1–D7, wählt den passenden Fach-Skill, Brief und die Pflicht-Gates und verweist an den zuständigen Skill. Verwenden, sobald eine Doku erstellt, aktualisiert, strukturiert, geprüft oder aus einer Vorlage befüllt werden soll.",
+      "when_to_use": "Verwenden, sobald eine Dokumentation neu erstellt, nachgezogen, umstrukturiert, geprüft oder aus einer Vorlage befüllt werden soll oder unklar ist, welcher Fach-Skill (D1–D7) zuständig ist.",
+      "argument_hint": "<aufgabe-oder-scope>",
+      "arguments": [
+        "aufgabe",
+        "scope"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "documentation-router",
+        "version": "2.0.0"
+      }
+    },
+    {
+      "name": "find-docs",
+      "path": ".agents/skills/find-docs/SKILL.md",
+      "description": "Retrieves up-to-date documentation, API references, and code examples for any developer technology via the Context7 CLI (`ctx7`). Always use for library API syntax, configuration options, version migrations, framework-specific debugging, setup instructions, and CLI usage instead of relying on stale training data.",
+      "when_to_use": "Use whenever looking up current library, framework, SDK, CLI, or cloud API documentation, signatures, or migration guidance.",
+      "argument_hint": "<library-name> <query>",
+      "arguments": [
+        "library",
+        "query"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Bash"
+      ],
+      "disallowed_tools": [
+        "Write",
+        "Edit"
+      ],
+      "read_only": true,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "research",
+        "version": "1.0.0"
+      }
+    },
+    {
+      "name": "md-vault",
+      "path": ".agents/skills/md-vault/SKILL.md",
+      "description": "Search, retrieve, and read grounded knowledge from an indexed Markdown vault via the md-mcp JSON-RPC 2.0 MCP server. Use whenever looking up concepts, books, architecture guidance, notes, or references stored in an indexed Markdown / eBooks vault.",
+      "when_to_use": "Use when retrieving cited concepts, book excerpts, architecture guidance, or notes from the local indexed Markdown vault (strictly read-only).",
+      "argument_hint": "<topic-or-query>",
+      "arguments": [
+        "query"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep"
+      ],
+      "disallowed_tools": [
+        "Write",
+        "Edit"
+      ],
+      "read_only": true,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "research",
+        "version": "1.0.0"
+      }
+    },
+    {
+      "name": "operations-docs",
+      "path": ".agents/skills/operations-docs/SKILL.md",
+      "description": "Erstellt und pflegt IT-Betriebsdokumentation wie ein Betriebshandbuch aus der mitgelieferten 7er-Vorlage (Beschreibung, Technik, Installation, Verfügbarkeit, Betrieb, Sicherheit, Störungsmanagement). Verwenden bei Betriebshandbuch, Runbook-/Betriebsdoku-Entwürfen oder faktenbasierter Befüllung aus Systemunterlagen; Ergebnis ist ein Entwurf zur menschlichen Freigabe.",
+      "when_to_use": "Verwenden bei IT-Betriebshandbuch, Runbook- oder Betriebsdoku-Entwürfen aus bereitgestellten Systemunterlagen.",
+      "argument_hint": "<zieldatei-und-systemunterlagen>",
+      "arguments": [
+        "zieldatei",
+        "unterlagen"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "documentation-d6",
+        "version": "1.1.0"
+      }
+    },
+    {
+      "name": "project-diagrams",
+      "path": ".agents/skills/project-diagrams/SKILL.md",
+      "description": "Deterministische Offline-SVGs für IT-Projekte (Gantt-Projektpläne und Swimlane-Prozessdiagramme) aus JSON oder kompakter Pipe-Kurzsyntax mit diagram-gen erzeugen und prüfen. Verwenden bei Projektplan, Rollout-Timeline, Meilensteinplan, Gantt, Swimlane oder teamübergreifenden Prozessabläufen.",
+      "when_to_use": "Verwenden für Gantt-Charts, Meilensteinpläne und Swimlane-Diagramme von IT-Projekten (JSON/Pipe-Input -> Offline-SVG via diagram-gen).",
+      "argument_hint": "<input-oder-beschreibung>",
+      "arguments": [
+        "input"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "documentation-d1",
+        "version": "1.0.0"
+      }
+    },
+    {
+      "name": "project-docs",
+      "path": ".agents/skills/project-docs/SKILL.md",
+      "description": "Aktualisiert und synchronisiert Projektdokumentation (docs/arc42.md, README.md, CHANGELOG.md, Entwickler-/Nutzer-Guides, Beispiele) gegen den verifizierten Code und akzeptierte ADRs/Tech Specs. Verwenden bei explizitem Doku-Auftrag nach Code-/Review-Abschluss („Doku nachziehen“, „arc42 aktualisieren“, „README/CHANGELOG updaten“), niemals im read-only Review-Modus.",
+      "when_to_use": "Verwenden bei explizitem Doku-Auftrag nach Code- oder Review-Abschluss zum Nachziehen von docs/arc42.md, README.md, docs/diagrams/architecture.svg, CHANGELOG.md und Guides.",
+      "argument_hint": "<dokumente-oder-branch>",
+      "arguments": [
+        "dokumente",
+        "branch"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "documentation-d1",
+        "version": "1.1.0"
+      }
+    },
+    {
+      "name": "spec-driven-development",
+      "path": ".agents/skills/spec-driven-development/SKILL.md",
+      "description": "Use when doing spec driven development with an AI coding agent — writing a feature spec before code, turning it into a technical plan and ordered tasks, clarifying ambiguity, implementing task by task with tests, and keeping spec and code in sync; covers a tool-agnostic specs/ workflow plus GitHub Spec Kit and Kiro specs.",
+      "when_to_use": "Use when writing a feature spec before code, deriving a technical plan and tasks, clarifying ambiguity, or verifying code against specs.",
+      "argument_hint": "<feature-slug-or-spec>",
+      "arguments": [
+        "feature"
+      ],
+      "license": "MIT",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "methodology",
+        "version": "1.0.0"
+      }
+    },
+    {
+      "name": "technical-writing",
+      "path": ".agents/skills/technical-writing/SKILL.md",
+      "description": "Verfasst und überarbeitet technische Dokumentation und Developer Content auf Deutsch: Zielgruppe und Struktur klären, Tutorials/How-tos/Referenzen/Explanation, lauffähige Codebeispiele mit Ausgabe, Scanning-freundliche Prosa, Editing-Passes und Entwickler-Blogposts. Verwenden bei Texten, Anleitungen, Readmes, Tutorials, API-Beispieltexten oder Blogartikeln für Entwickler.",
+      "when_to_use": "Verwenden beim Verfassen, Kürzen oder Redigieren technischer Anleitungen, Tutorials, How-tos, Readmes oder Entwickler-Blogposts auf Deutsch.",
+      "argument_hint": "<datei-oder-thema>",
+      "arguments": [
+        "ziel"
+      ],
+      "license": "SEE LICENSE IN ../NOTICE.md",
+      "allowed_tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash"
+      ],
+      "disallowed_tools": [],
+      "read_only": false,
+      "disable_model_invocation": false,
+      "metadata": {
+        "author": "agent-kit",
+        "category": "documentation-d3",
+        "version": "1.1.0"
+      }
+    }
+  ],
+  "rules": [
+    ".agents/rules/agent-rules.md",
+    ".agents/rules/coding-rules.md",
+    ".agents/rules/context7.md",
+    ".agents/rules/docs-project.md",
+    ".agents/rules/review-project.md",
+    ".agents/rules/rtk.md"
+  ],
+  "instructions": [
+    ".agents/instructions/documentation.md",
+    ".agents/instructions/review-gates.md"
+  ],
+  "agents": [
+    ".agents/agents/local_tier-0.md",
+    ".agents/agents/vault-researcher.md"
+  ],
+  "commands": [
+    ".agents/commands/deja.md"
+  ],
+  "hooks": [
+    ".agents/hooks/README.md",
+    ".agents/hooks/rtk-hook-gemini.sh"
+  ],
+  "plugins": [
+    ".agents/plugins/agy/README.md",
+    ".agents/plugins/opencode/deja.js",
+    ".agents/plugins/opencode/doc-gate.js",
+    ".agents/plugins/opencode/rtk.ts",
+    ".agents/plugins/opencode/sec-patterns.js",
+    ".agents/plugins/sdd-mcp/mcp_config.json",
+    ".agents/plugins/sdd-mcp/plugin.json",
+    ".agents/plugins/web-fetcher-mcp/mcp_config.json",
+    ".agents/plugins/web-fetcher-mcp/plugin.json"
+  ],
+  "mcp": [
+    ".agents/mcp/README.md",
+    ".agents/mcp/agy-omlx.toml"
+  ],
+  "gates": {
+    "dev_gate": true,
+    "doc_gate": true,
+    "sdd": false
+  },
+  "wired_agents": [
+    "agy",
+    "claude",
+    "opencode"
+  ]
+}

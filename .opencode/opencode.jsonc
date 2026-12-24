@@ -1,0 +1,250 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // Workspace-lokale, agenten-neutrale Anweisungen (keine globalen Pfade unter $HOME).
+  "instructions": [
+    ".agents/rules/agent-rules.md",
+    ".agents/instructions/review-gates.md",
+    ".agents/instructions/documentation.md",
+    ".agents/rules/rtk.md"
+  ],
+
+  // Optionale lokale MCP-Server (über PATH auflösbar, ohne Secrets oder persönliche Pfade).
+  "mcp": {
+    "sdd": {
+      "type": "local",
+      "command": ["sdd", "mcp", "--allow-write"],
+      "enabled": true
+    },
+    "deja": {
+      "type": "local",
+      "command": ["deja", "mcp"]
+    },
+    "web-fetcher": {
+      "type": "local",
+      "command": ["mcp-web-fetcher"],
+      "enabled": false
+    },
+    "angular-cli": {
+        "type": "local",
+        "command": ["npx", "-y", "@angular/cli", "mcp"],
+	"enabled": false
+    },
+    "refdesk": {
+      "type": "local",
+      "command": ["refdesk", "serve"]
+    }
+  },
+
+  // Optionale lokale Modell-Provider (API-Keys niemals committen; bei Bedarf lokal per Env setzen).
+  "providers": {
+    "ollama": {
+      "settings": {
+        "headerTimeout": 1800000,
+        "chunkTimeout": false,
+        "baseURL": "http://localhost:11434/v1"
+      },
+      "models": {
+        "qwen4:35b-a3b-q4_K_M": {
+          "capabilities": {
+            "tools": true,
+            "input": ["text", "image"],
+            "output": ["text"],
+            "temperature": true,
+            "reasoning": {
+              "supported": true,
+              "effort": ["high"]
+            }
+          },
+          "limit": {
+            "context": 131072,
+            "output": 131072
+          }
+        }
+      }
+    },
+    "omlx": {
+      "name": "oMLX Local",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://localhost:8000/v1"
+      },
+      "models": {
+        "Qwen4-35B-A3B-oQ4e-mtp": {
+          "name": "Qwen4 35B-A3B MTP (128k)",
+          "capabilities": {
+            "tools": true,
+            "input": ["text", "image"],
+            "output": ["text"],
+            "reasoning": { "supported": true, "effort": ["high"] }
+          },
+          "limit": {
+            "context": 131072,
+            "output": 32768
+          }
+        }
+      }
+    }
+  },
+
+  // Deny-by-default Shell-Permissions und Governance-/Security-Schutz.
+  "permissions": [
+    { "action": "shell", "resource": "*", "effect": "deny" },
+
+    { "action": "shell", "resource": "git status *", "effect": "allow" },
+    { "action": "shell", "resource": "git diff *", "effect": "allow" },
+    { "action": "shell", "resource": "git log *", "effect": "allow" },
+    { "action": "shell", "resource": "git show *", "effect": "allow" },
+    { "action": "shell", "resource": "git branch *", "effect": "allow" },
+    { "action": "shell", "resource": "git fetch *", "effect": "allow" },
+    { "action": "shell", "resource": "git rev-parse *", "effect": "allow" },
+    { "action": "shell", "resource": "git ls-files *", "effect": "allow" },
+    { "action": "shell", "resource": "git blame *", "effect": "allow" },
+    { "action": "shell", "resource": "git merge-base *", "effect": "allow" },
+    { "action": "shell", "resource": "git check-ignore *", "effect": "allow" },
+    { "action": "shell", "resource": "git rev-list *", "effect": "allow" },
+    { "action": "shell", "resource": "git shortlog *", "effect": "allow" },
+
+    { "action": "shell", "resource": "gh pr view *", "effect": "allow" },
+    { "action": "shell", "resource": "gh pr diff *", "effect": "allow" },
+    { "action": "shell", "resource": "gh pr checks *", "effect": "allow" },
+    { "action": "shell", "resource": "gh pr list *", "effect": "allow" },
+    { "action": "shell", "resource": "gh issue view *", "effect": "allow" },
+    { "action": "shell", "resource": "gh issue list *", "effect": "allow" },
+    { "action": "shell", "resource": "gh run view *", "effect": "allow" },
+    { "action": "shell", "resource": "gh run list *", "effect": "allow" },
+    { "action": "shell", "resource": "gh run watch *", "effect": "allow" },
+
+    { "action": "shell", "resource": "ls *", "effect": "allow" },
+    { "action": "shell", "resource": "cat *", "effect": "allow" },
+    { "action": "shell", "resource": "head *", "effect": "allow" },
+    { "action": "shell", "resource": "tail *", "effect": "allow" },
+    { "action": "shell", "resource": "wc *", "effect": "allow" },
+    { "action": "shell", "resource": "rg *", "effect": "allow" },
+    { "action": "shell", "resource": "grep *", "effect": "allow" },
+    { "action": "shell", "resource": "find *", "effect": "allow" },
+    { "action": "shell", "resource": "echo *", "effect": "allow" },
+    { "action": "shell", "resource": "echo", "effect": "allow" },
+    { "action": "shell", "resource": "pwd", "effect": "allow" },
+    { "action": "shell", "resource": "true", "effect": "allow" },
+    { "action": "shell", "resource": "sort *", "effect": "allow" },
+    { "action": "shell", "resource": "uniq *", "effect": "allow" },
+    { "action": "shell", "resource": "diff *", "effect": "allow" },
+    { "action": "shell", "resource": "jq *", "effect": "allow" },
+
+    // Das rtk-Plugin schreibt ls, cat, head, grep … auf diese Formen um. Nie "rtk *": "rtk bypass" führt alles aus.
+    { "action": "shell", "resource": "rtk ls *", "effect": "allow" },
+    { "action": "shell", "resource": "rtk read *", "effect": "allow" },
+    { "action": "shell", "resource": "rtk grep *", "effect": "allow" },
+    { "action": "shell", "resource": "rtk find *", "effect": "allow" },
+    { "action": "shell", "resource": "rtk wc *", "effect": "allow" },
+    { "action": "shell", "resource": "rtk rg *", "effect": "allow" },
+    { "action": "shell", "resource": "rtk diff *", "effect": "allow" },
+    { "action": "shell", "resource": "rtk jq *", "effect": "allow" },
+
+
+    { "action": "shell", "resource": "dev-gate *", "effect": "allow" },
+    { "action": "shell", "resource": "doc-gate *", "effect": "allow" },
+    { "action": "shell", "resource": "diagram-gen *", "effect": "allow" },
+    { "action": "shell", "resource": "d2 *", "effect": "allow" },
+    { "action": "shell", "resource": "structurizr validate *", "effect": "allow" },
+    { "action": "shell", "resource": "structurizr export *", "effect": "allow" },
+    { "action": "shell", "resource": "./docs/architecture/render.sh", "effect": "allow" },
+    { "action": "shell", "resource": "docs/architecture/render.sh", "effect": "allow" },
+    { "action": "shell", "resource": "rsvg-convert *", "effect": "allow" },
+    { "action": "shell", "resource": "sdd trace *", "effect": "allow" },
+    { "action": "shell", "resource": "oc-run *", "effect": "allow" },
+    { "action": "shell", "resource": "sec-patterns *", "effect": "allow" },
+    { "action": "shell", "resource": "sdd lint*", "effect": "allow" },
+    { "action": "shell", "resource": "sdd next*", "effect": "allow" },
+    { "action": "shell", "resource": "sdd gate *", "effect": "allow" },
+
+    { "action": "shell", "resource": "cargo fmt *", "effect": "allow" },
+    { "action": "shell", "resource": "cargo clippy *", "effect": "allow" },
+    { "action": "shell", "resource": "cargo test *", "effect": "allow" },
+    { "action": "shell", "resource": "cargo check *", "effect": "allow" },
+    { "action": "shell", "resource": "cargo build *", "effect": "allow" },
+    { "action": "shell", "resource": "cargo run *", "effect": "allow" },
+    { "action": "shell", "resource": "cargo tree *", "effect": "allow" },
+    { "action": "shell", "resource": "cargo deny *", "effect": "allow" },
+    { "action": "shell", "resource": "cargo audit *", "effect": "allow" },
+    { "action": "shell", "resource": "python3 *", "effect": "allow" },
+    { "action": "shell", "resource": "node *", "effect": "allow" },
+
+    { "action": "shell", "resource": "git checkout -b *", "effect": "allow" },
+    { "action": "shell", "resource": "git switch *", "effect": "allow" },
+    { "action": "shell", "resource": "git add *", "effect": "allow" },
+    { "action": "shell", "resource": "git commit *", "effect": "allow" },
+    { "action": "shell", "resource": "git restore *", "effect": "allow" },
+    { "action": "shell", "resource": "git mv *", "effect": "allow" },
+    { "action": "shell", "resource": "git rm *", "effect": "allow" },
+    { "action": "shell", "resource": "git stash *", "effect": "allow" },
+    { "action": "shell", "resource": "git pull --ff-only *", "effect": "allow" },
+    { "action": "shell", "resource": "git rebase origin/main", "effect": "allow" },
+    { "action": "shell", "resource": "git merge origin/main", "effect": "allow" },
+    { "action": "shell", "resource": "mkdir *", "effect": "allow" },
+    { "action": "shell", "resource": "git push -u origin *", "effect": "allow" },
+    { "action": "shell", "resource": "git push origin *", "effect": "allow" },
+
+    { "action": "shell", "resource": "gh issue create *", "effect": "allow" },
+    { "action": "shell", "resource": "gh issue comment *", "effect": "allow" },
+    { "action": "shell", "resource": "gh issue edit *", "effect": "allow" },
+    { "action": "shell", "resource": "gh pr create *", "effect": "allow" },
+    { "action": "shell", "resource": "gh pr comment *", "effect": "allow" },
+    { "action": "shell", "resource": "gh pr review *", "effect": "allow" },
+    { "action": "shell", "resource": "gh pr edit *", "effect": "allow" },
+
+    { "action": "shell", "resource": "oc-run *-C *", "effect": "deny" },
+    { "action": "shell", "resource": "oc-run *--bg*", "effect": "deny" },
+    { "action": "shell", "resource": "gh pr review *--approve*", "effect": "deny" },
+    { "action": "shell", "resource": "gh pr review * -a", "effect": "deny" },
+    { "action": "shell", "resource": "gh pr review * -a *", "effect": "deny" },
+    { "action": "shell", "resource": "git push *main", "effect": "deny" },
+    { "action": "shell", "resource": "git push *main:*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *:main", "effect": "deny" },
+    { "action": "shell", "resource": "git push *HEAD:main*", "effect": "deny" },
+    { "action": "shell", "resource": "git push * -f*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *--force*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *--mirror*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *--all*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *--tags*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *--delete*", "effect": "deny" },
+    { "action": "shell", "resource": "git push *--no-verify*", "effect": "deny" },
+    { "action": "shell", "resource": "git commit *--no-verify*", "effect": "deny" },
+    { "action": "shell", "resource": "git commit *--amend*", "effect": "deny" },
+    { "action": "shell", "resource": "* > *", "effect": "deny" },
+    { "action": "shell", "resource": "* >> *", "effect": "deny" },
+    { "action": "shell", "resource": "* | tee *", "effect": "deny" },
+
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "edit", "resource": "*constitution.md", "effect": "deny" },
+    { "action": "edit", "resource": "*docs/adr/*", "effect": "deny" },
+    { "action": "edit", "resource": "*sdd.config.yaml", "effect": "deny" },
+    { "action": "edit", "resource": "*.sdd/*", "effect": "deny" },
+    { "action": "edit", "resource": "*opencode.json", "effect": "deny" },
+    { "action": "edit", "resource": "*opencode.jsonc", "effect": "deny" },
+    { "action": "edit", "resource": "*.github/workflows/*", "effect": "deny" },
+    { "action": "edit", "resource": "*deny.toml", "effect": "deny" },
+    { "action": "edit", "resource": "*.trivyignore", "effect": "deny" },
+    { "action": "edit", "resource": "*trivy.yaml", "effect": "deny" },
+    { "action": "edit", "resource": "*.env*", "effect": "deny" },
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+
+    { "action": "external_directory", "resource": "*", "effect": "deny" }
+  ],
+
+  "policies": [
+    { "action": "tool.use", "resource": "shell:gh pr merge *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh repo *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh release *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh api *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *--force*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *main", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:sdd baseline *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:sdd adopt *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:cargo add *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:cargo publish *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:sudo *", "effect": "deny" }
+  ]
+}

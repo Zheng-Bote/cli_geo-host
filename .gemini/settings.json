@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".gemini/hooks/rtk-hook-gemini.sh"
+          }
+        ]
+      }
+    ]
+  },
+  "mcpServers": {
+    "sdd": {
+      "command": "sdd",
+      "args": ["mcp", "--allow-write"]
+    },
+    "deja": {
+      "command": "deja",
+      "args": ["mcp"]
+    },
+    "web-fetcher": {
+      "command": "mcp-web-fetcher",
+      "args": []
+    }
+  }
+}

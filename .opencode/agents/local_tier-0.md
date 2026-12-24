@@ -1,0 +1,1 @@
+../../.agents/agents/local_tier-0.md

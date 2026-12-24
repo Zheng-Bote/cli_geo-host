@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "sdd": {
+      "command": "sdd",
+      "args": ["mcp", "--allow-write"]
+    },
+    "deja": {
+      "command": "deja",
+      "args": ["mcp"]
+    },
+    "web-fetcher": {
+      "command": "mcp-web-fetcher",
+      "args": []
+    }
+  }
+}

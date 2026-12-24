@@ -1,0 +1,34 @@
+{
+  "markdown_globs": [
+    "**/*.md",
+    "**/*.markdown"
+  ],
+  "ignore_globs": [
+    "raw_inputs/**",
+    "data/**",
+    "node_modules/**",
+    "target/**",
+    ".git/**",
+    ".sbom/**",
+    "vendor/**",
+    "dist/**",
+    "build/**",
+    "tests/fixtures/**"
+  ],
+  "required_frontmatter": {},
+  "svg_geometry": [
+    "docs/diagrams/architecture.svg"
+  ],
+  "openapi_paths": [
+    "openapi.yaml",
+    "openapi.yml",
+    "openapi*.yaml",
+    "openapi*.yml",
+    "**/openapi*.y*ml"
+  ],
+  "optional_tools": [
+    "redocly",
+    "spectral",
+    "oasdiff"
+  ]
+}

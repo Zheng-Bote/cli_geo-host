@@ -1,0 +1,1 @@
+../../.agents/plugins/opencode/deja.js

@@ -1,0 +1,15 @@
+# Scoped wasmcp Agent Profile for Agy (Antigravity — Gemini 4 Neon)
+# Exposes only local oMLX inference & inspection tools (pre-review, diff/log
+# compression, reranking) while keeping OpenCode/mutating repo connectors hidden.
+# Deployed workspace-locally via `kit-init` into .agents/mcp/agy-omlx.toml.
+
+[profile.agy-omlx]
+description = "Scoped oMLX inference profile for Agy (pre-review, diff/log compression, reranking) without OpenCode or destructive connectors"
+max_access_level = "mutating"
+enabled_tools = [
+  "omlx_chat",
+  "omlx_embed",
+  "omlx_rerank",
+  "omlx_list_models",
+  "omlx_model_status",
+]

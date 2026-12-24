@@ -1,0 +1,1 @@
+../../.agents/agents/vault-researcher.md
