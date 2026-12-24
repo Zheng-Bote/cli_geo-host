@@ -1,23 +1,67 @@
 mod common;
 
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use common::*;
-use flagged_thumbs::model::{DisplayImageError, Document, Settings};
+use flagged_thumbs::model::{
+    DisplayImageError, Document, ImageData, Region, Settings, ThumbnailFormat,
+};
+use flagged_thumbs::pipeline::{run_with, PhotoOutcome, PhotoStatus};
 use flagged_thumbs::stages::image_convert::ImageConvert;
 use flagged_thumbs::stages::metadata::Metadata;
-use flagged_thumbs::stages::ports::{Stage, StageContext};
+use flagged_thumbs::stages::ports::{FaceFinder, Stage, StageContext, VisionError};
 use std::fs;
 use tempfile::tempdir;
 
-// core-pipeline AC-16: without --no-redact no thumbnails are created, the JSON names the reason and the hint appears once
+struct FailingFaces;
+
+impl FaceFinder for FailingFaces {
+    fn find(&self, _image: &ImageData) -> Result<Vec<Region>, VisionError> {
+        Err(VisionError::Unavailable("test failure".to_owned()))
+    }
+}
+
+// core-pipeline AC-16: without a redacted image no thumbnails are created and photo and reason are reported
 #[test]
 fn no_thumbnail_without_no_redact() -> Result<()> {
     let dir = tempdir()?;
     let root = dir.path();
     copy_fixture("formats/apollo11.png", &root.join("a.png"))?;
     copy_fixture("formats/apollo11.png", &root.join("b.png"))?;
-    let out = run_cli(&["--offline".to_owned(), path_arg(root)?])?;
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
+    let settings = Settings {
+        offline: true,
+        no_redact: false,
+        sizes: vec![16],
+        thumbnail_format: ThumbnailFormat::Jpeg,
+        ..Settings::default()
+    };
+    let mut outcomes: Vec<PhotoOutcome> = Vec::new();
+    let report = run_with(
+        root,
+        &settings,
+        &mut |outcome| outcomes.push(outcome.clone()),
+        &NO_TEXT,
+        &FailingFaces,
+    )?;
+    assert_eq!(report.processed, 2);
+    assert_eq!(report.failed, 0);
+    assert_eq!(report.without_thumbnails, 2);
+    assert_eq!(outcomes.len(), 2);
+    for outcome in &outcomes {
+        assert_eq!(outcome.status, PhotoStatus::Processed);
+        let message = outcome
+            .message
+            .as_deref()
+            .ok_or_else(|| anyhow!("missing failure message"))?;
+        assert!(
+            message.contains(&outcome.path.display().to_string()),
+            "{message}"
+        );
+        assert!(
+            message.contains("face detection was undetermined"),
+            "{message}"
+        );
+    }
+
     let web = root.join("web");
     assert_eq!(list_names(&web)?, ["a.png.json", "b.png.json"]);
     for name in ["a.png.json", "b.png.json"] {
@@ -26,11 +70,11 @@ fn no_thumbnail_without_no_redact() -> Result<()> {
         assert_eq!(value["thumbnails"]["status"], "undetermined");
         let items = value["thumbnails"]["items"]
             .as_array()
-            .ok_or_else(|| anyhow::anyhow!("thumbnails.items is not an array"))?;
+            .ok_or_else(|| anyhow!("thumbnails.items is not an array"))?;
         assert!(items.is_empty());
         let warnings = value["warnings"]
             .as_array()
-            .ok_or_else(|| anyhow::anyhow!("warnings is not an array"))?;
+            .ok_or_else(|| anyhow!("warnings is not an array"))?;
         assert_eq!(
             warnings
                 .iter()
@@ -41,22 +85,20 @@ fn no_thumbnail_without_no_redact() -> Result<()> {
         assert!(warnings
             .iter()
             .any(|warning| warning["stage"] == "thumbnail"));
+        assert!(warnings
+            .iter()
+            .any(|warning| warning["stage"] == "privacy-redact"));
     }
-    let stderr = stderr_text(&out);
-    assert_eq!(
-        stderr.matches("redaction is not available yet").count(),
-        1,
-        "stderr: {stderr}"
-    );
-    assert!(stdout_text(&out).contains("failed: 0"));
 
-    let settings = Settings::default();
+    let doc_settings = Settings::default();
     let context = StageContext {
-        settings: &settings,
+        settings: &doc_settings,
         places: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
     };
     let bytes = fs::read(fixture_path("formats/apollo11.png"))?;
-    let mut doc = Document::new("a.png".to_owned(), bytes, None, settings.clone());
+    let mut doc = Document::new("a.png".to_owned(), bytes, None, doc_settings.clone());
     ImageConvert.run(&mut doc, &context)?;
     assert!(matches!(
         doc.display_image(),
@@ -129,6 +171,8 @@ fn no_paths_serials_or_exact_coordinates() -> Result<()> {
     let context = StageContext {
         settings: &settings,
         places: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
     };
     let mut doc = Document::new("photo.jpg".to_owned(), jpeg.clone(), None, settings.clone());
     Metadata.run(&mut doc, &context)?;
@@ -265,6 +309,8 @@ fn gps_block_without_position() -> Result<()> {
     let context = StageContext {
         settings: &settings,
         places: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
     };
     let jpeg = jpeg_with_metadata(&base, &metadata)?;
     let mut doc = Document::new("photo.jpg".to_owned(), jpeg, None, settings.clone());

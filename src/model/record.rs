@@ -16,6 +16,9 @@ pub struct PhotoRecord {
     pub location: LocationRecord,
     pub country: CountryRecord,
     pub timeline: TimelineRecord,
+    pub text: TextRecord,
+    pub faces: CountRecord,
+    pub plates: CountRecord,
     pub redaction: RedactionRecord,
     pub thumbnails: ThumbnailsRecord,
     pub warnings: Vec<Warning>,
@@ -183,9 +186,24 @@ impl TimelineRecord {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextRecord {
+    pub status: Status,
+    pub items: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CountRecord {
+    pub status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum RedactionStatus {
+    Applied,
+    NotNeeded,
     Disabled,
     Unavailable,
 }

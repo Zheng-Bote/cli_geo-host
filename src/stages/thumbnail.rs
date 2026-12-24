@@ -28,7 +28,7 @@ impl Stage for Thumbnail {
                     doc.add_warning(
                         StageId::Thumbnail,
                         "redaction_unavailable",
-                        "redaction is not available yet; no thumbnails were created",
+                        "redaction is unavailable; no thumbnails were created",
                     );
                 }
                 return Ok(());

@@ -1,12 +1,106 @@
 #![allow(dead_code)]
 
 use anyhow::{anyhow, Context, Result};
+use flagged_thumbs::model::{Document, ImageData, Settings};
+use flagged_thumbs::stages::image_convert::ImageConvert;
+use flagged_thumbs::stages::ports::{
+    FaceFinder, Region, Stage, StageContext, TextReader, TextRegion, VisionError,
+};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 pub const FIXTURES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+
+pub struct NoText;
+
+pub static NO_TEXT: NoText = NoText;
+
+impl TextReader for NoText {
+    fn read(&self, _image: &ImageData) -> Result<Vec<TextRegion>, VisionError> {
+        Ok(Vec::new())
+    }
+}
+
+pub struct NoFaces;
+
+pub static NO_FACES: NoFaces = NoFaces;
+
+impl FaceFinder for NoFaces {
+    fn find(&self, _image: &ImageData) -> Result<Vec<Region>, VisionError> {
+        Ok(Vec::new())
+    }
+}
+
+pub fn image_data_from_bytes(bytes: Vec<u8>) -> Result<ImageData> {
+    let settings = Settings {
+        no_redact: true,
+        ..Settings::default()
+    };
+    let mut doc = Document::new("photo".to_owned(), bytes, None, settings.clone());
+    let context = StageContext {
+        settings: &settings,
+        places: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+    };
+    ImageConvert.run(&mut doc, &context)?;
+    Ok(doc.display_image()?.clone())
+}
+
+pub fn image_data_from_fixture(relative: &str) -> Result<ImageData> {
+    image_data_from_bytes(fs::read(fixture_path(relative))?)
+}
+
+pub fn encode_png(image: &image::RgbImage) -> Result<Vec<u8>> {
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    let image = image::DynamicImage::ImageRgb8(image.clone());
+    image.write_to(&mut cursor, image::ImageFormat::Png)?;
+    Ok(cursor.into_inner())
+}
+
+pub fn encode_jpeg(image: &image::RgbImage, quality: u8) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality);
+    encoder.encode(
+        image.as_raw(),
+        image.width(),
+        image.height(),
+        image::ExtendedColorType::Rgb8,
+    )?;
+    Ok(bytes)
+}
+
+pub fn rotated_photo_bytes(relative: &str, turns: u32) -> Result<Vec<u8>> {
+    let image = image::open(fixture_path(relative))?.to_rgb8();
+    let rotated = match turns % 4 {
+        0 => image,
+        1 => image::imageops::rotate90(&image),
+        2 => image::imageops::rotate180(&image),
+        3 => image::imageops::rotate270(&image),
+        _ => return Err(anyhow!("invalid quarter turns")),
+    };
+    encode_png(&rotated)
+}
+
+pub fn large_photo_bytes(relative: &str) -> Result<Vec<u8>> {
+    let source = image::open(fixture_path(relative))?.to_rgb8();
+    let target_width = 4000u32 / 3;
+    let scale = f64::from(target_width) / f64::from(source.width());
+    let target_height = ((f64::from(source.height()) * scale).round() as u32).max(1);
+    let resized = image::imageops::resize(
+        &source,
+        target_width,
+        target_height,
+        image::imageops::FilterType::Lanczos3,
+    );
+    let mut canvas = image::RgbImage::from_pixel(4000, 3000, image::Rgb([128, 128, 128]));
+    let x = i64::from((4000 - target_width) / 2);
+    let y = i64::from((3000u32.saturating_sub(target_height)) / 2);
+    image::imageops::overlay(&mut canvas, &resized, x, y);
+    encode_jpeg(&canvas, 90)
+}
 
 pub fn fixture_path(relative: &str) -> PathBuf {
     Path::new(FIXTURES_DIR).join(relative)

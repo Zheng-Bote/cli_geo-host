@@ -1,4 +1,4 @@
-use crate::model::{Document, Settings, StageId};
+pub use crate::model::{Document, ImageData, Region, Settings, StageId};
 use thiserror::Error;
 
 /// One pipeline stage; reads and extends only the shared document.
@@ -16,6 +16,43 @@ pub struct StageContext<'a> {
     pub settings: &'a Settings,
     /// `None` with `--offline` or when no online service is available.
     pub places: Option<&'a dyn PlaceService>,
+    /// Text recognition for this run.
+    pub text: &'a dyn TextReader,
+    /// Face detection for this run.
+    pub faces: &'a dyn FaceFinder,
+}
+
+/// One text line read from the working image, in full-image pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextRegion {
+    pub region: Region,
+    pub text: String,
+    pub confidence: f32,
+    /// True if a tile edge cuts off this reading.
+    pub clipped: bool,
+}
+
+/// Failure while finding faces or reading text.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum VisionError {
+    #[error("vision model is unavailable: {0}")]
+    Unavailable(String),
+    #[error("vision inference failed: {0}")]
+    Inference(String),
+    #[error("image is empty")]
+    EmptyImage,
+    #[error("more than {limit} text lines found")]
+    TooManyLines { limit: usize },
+}
+
+/// Reads all text lines, including overlapping readings from tiles.
+pub trait TextReader: Sync {
+    fn read(&self, image: &ImageData) -> Result<Vec<TextRegion>, VisionError>;
+}
+
+/// Finds face rectangles in pixels of the upright working image.
+pub trait FaceFinder: Sync {
+    fn find(&self, image: &ImageData) -> Result<Vec<Region>, VisionError>;
 }
 
 /// Online reverse geocoder abstraction.

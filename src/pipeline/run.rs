@@ -7,12 +7,16 @@ use crate::model::{
     Document, ModelError, PlaceRecord, RecordError, Settings, StageId, SCHEMA_VERSION,
 };
 use crate::stages::countryflag::CountryFlag;
+use crate::stages::face_detection::FaceDetection;
 use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
 use crate::stages::metadata::Metadata;
-use crate::stages::ports::{PlaceService, Stage, StageContext, StageError};
+use crate::stages::ocr_text::OcrText;
+use crate::stages::ports::{FaceFinder, PlaceService, Stage, StageContext, StageError, TextReader};
+use crate::stages::privacy_redact::PrivacyRedact;
 use crate::stages::reversegeo::ReverseGeo;
 use crate::stages::thumbnail::Thumbnail;
 use crate::stages::timeline::Timeline;
+use crate::stages::vision::{LazyFaceFinder, LazyTextReader};
 use jiff::Timestamp;
 use serde::Deserialize;
 use std::any::Any;
@@ -33,6 +37,8 @@ pub const PIXEL_BUDGET: u64 = 150_000_000;
 /// Maximum size of all original files held in memory at the same time.
 const FILE_BUDGET: u64 = MAX_FILE_BYTES;
 const MAX_OLD_JSON_BYTES: u64 = 8 * 1024 * 1024;
+/// Maximum number of photos running through the recognition models at once.
+pub const MAX_PARALLEL_MODEL_RUNS: usize = 4;
 
 #[derive(Debug, Deserialize)]
 struct OldRecord {
@@ -75,6 +81,21 @@ pub struct RunReport {
     pub processed: usize,
     pub skipped: usize,
     pub failed: usize,
+    pub without_thumbnails: usize,
+}
+
+impl std::fmt::Display for RunReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "processed: {}, skipped: {}, failed: {}",
+            self.processed, self.skipped, self.failed
+        )?;
+        if self.without_thumbnails > 0 {
+            write!(f, ", without thumbnails: {}", self.without_thumbnails)?;
+        }
+        Ok(())
+    }
 }
 
 /// Invalid invocation or unreadable input before processing starts.
@@ -186,6 +207,53 @@ struct Budgets {
     pixels: Budget,
 }
 
+struct ModelSlots {
+    limit: usize,
+    active: Mutex<usize>,
+    ready: Condvar,
+}
+
+impl ModelSlots {
+    fn new() -> Self {
+        Self {
+            limit: MAX_PARALLEL_MODEL_RUNS,
+            active: Mutex::new(0),
+            ready: Condvar::new(),
+        }
+    }
+
+    fn acquire(&self) -> ModelSlotGuard<'_> {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        while *active >= self.limit {
+            active = self
+                .ready
+                .wait(active)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        *active += 1;
+        ModelSlotGuard { slots: self }
+    }
+}
+
+struct ModelSlotGuard<'a> {
+    slots: &'a ModelSlots,
+}
+
+impl Drop for ModelSlotGuard<'_> {
+    fn drop(&mut self) {
+        let mut active = self
+            .slots
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *active = active.saturating_sub(1);
+        self.slots.ready.notify_one();
+    }
+}
+
 struct PhotoTarget {
     web: PathBuf,
     name: String,
@@ -193,6 +261,22 @@ struct PhotoTarget {
 
 /// Runs the pipeline on one input path, reporting each finished photo to `on_photo`.
 pub fn run<F>(input: &Path, settings: &Settings, on_photo: &mut F) -> Result<RunReport, RunError>
+where
+    F: FnMut(&PhotoOutcome),
+{
+    let text = LazyTextReader::new();
+    let faces = LazyFaceFinder::new();
+    run_with(input, settings, on_photo, &text, &faces)
+}
+
+/// Runs the pipeline like [`run`] with caller-supplied recognition implementations.
+pub fn run_with<F>(
+    input: &Path,
+    settings: &Settings,
+    on_photo: &mut F,
+    text: &dyn TextReader,
+    faces: &dyn FaceFinder,
+) -> Result<RunReport, RunError>
 where
     F: FnMut(&PhotoOutcome),
 {
@@ -213,8 +297,8 @@ where
     let webs: BTreeSet<PathBuf> = photos.iter().map(|path| names::output_dir(path)).collect();
     for web in &webs {
         if let Ok(WebState::Directory) = output::check_web_dir(web) {
-            // Leftovers are harmless; a photo reports its own error if the folder is unusable.
-            let _ = output::cleanup_stale_temps(web, SystemTime::now());
+            // Not fatal: a photo reports its own error if the folder is unusable.
+            let _ = output::cleanup_stale_temps(web, SystemTime::now(), !settings.no_redact);
         }
     }
     if photos.is_empty() {
@@ -222,6 +306,7 @@ where
             processed,
             skipped,
             failed,
+            without_thumbnails: 0,
         });
     }
     let photo_count = photos.len();
@@ -241,6 +326,7 @@ where
         files: Budget::new(FILE_BUDGET),
         pixels: Budget::new(PIXEL_BUDGET),
     };
+    let model_slots = ModelSlots::new();
     let (sender, receiver) = mpsc::channel();
 
     let outcomes = std::thread::scope(|scope| {
@@ -251,6 +337,7 @@ where
             let sender = sender.clone();
             let queue = &queue;
             let budgets = &budgets;
+            let slots = &model_slots;
             scope.spawn(move || loop {
                 let next = {
                     let mut queue = queue
@@ -261,7 +348,7 @@ where
                 let Some(path) = next else {
                     break;
                 };
-                let outcome = process_photo(&path, settings, budgets, places);
+                let outcome = process_photo(&path, settings, budgets, places, slots, text, faces);
                 if sender.send(outcome).is_err() {
                     break;
                 }
@@ -276,9 +363,15 @@ where
         outcomes
     });
 
+    let mut without_thumbnails = 0usize;
     for outcome in &outcomes {
         match outcome.status {
-            PhotoStatus::Processed => processed += 1,
+            PhotoStatus::Processed => {
+                processed += 1;
+                if outcome.message.is_some() {
+                    without_thumbnails += 1;
+                }
+            }
             PhotoStatus::Failed => failed += 1,
             PhotoStatus::Skipped => {}
         }
@@ -287,6 +380,7 @@ where
         processed,
         skipped,
         failed,
+        without_thumbnails,
     })
 }
 
@@ -295,15 +389,18 @@ fn process_photo(
     settings: &Settings,
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
+    slots: &ModelSlots,
+    text: &dyn TextReader,
+    faces: &dyn FaceFinder,
 ) -> PhotoOutcome {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        process_photo_attempt(path, settings, budgets, places)
+        process_photo_attempt(path, settings, budgets, places, slots, text, faces)
     }));
     match result {
-        Ok(Ok(())) => PhotoOutcome {
+        Ok(Ok(message)) => PhotoOutcome {
             path: path.to_path_buf(),
             status: PhotoStatus::Processed,
-            message: None,
+            message,
         },
         Ok(Err(error)) => {
             cleanup_failed_outputs(path);
@@ -333,7 +430,10 @@ fn process_photo_attempt(
     settings: &Settings,
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
-) -> Result<(), PhotoError> {
+    slots: &ModelSlots,
+    text: &dyn TextReader,
+    faces: &dyn FaceFinder,
+) -> Result<Option<String>, PhotoError> {
     let target = photo_target(path, settings)?;
     output::check_web_dir(&target.web)?;
     let len = fs::metadata(path)
@@ -348,7 +448,12 @@ fn process_photo_attempt(
         .and_then(|metadata| metadata.modified().ok());
     let mut doc = Document::new(target.name.clone(), bytes, modified_at, settings.clone());
     let previous = read_previous_place(&target.web, &target.name, settings);
-    let context = StageContext { settings, places };
+    let context = StageContext {
+        settings,
+        places,
+        text,
+        faces,
+    };
     for stage_id in STAGE_ORDER {
         match stage_id {
             StageId::Metadata => {
@@ -359,9 +464,30 @@ fn process_photo_attempt(
             StageId::ReverseGeo => ReverseGeo.run(&mut doc, &context)?,
             StageId::CountryFlag => CountryFlag.run(&mut doc, &context)?,
             StageId::Timeline => Timeline.run(&mut doc, &context)?,
+            StageId::OcrText => {
+                let _slot = slots.acquire();
+                OcrText.run(&mut doc, &context)?;
+            }
+            StageId::FaceDetection => {
+                let _slot = slots.acquire();
+                FaceDetection.run(&mut doc, &context)?;
+            }
+            StageId::PrivacyRedact => PrivacyRedact.run(&mut doc, &context)?,
             StageId::Thumbnail => Thumbnail.run(&mut doc, &context)?,
         }
     }
+    let without_thumbnails = if !settings.no_redact && doc.display_image().is_err() {
+        let reason = doc
+            .warnings()
+            .iter()
+            .rev()
+            .find(|warning| warning.stage == StageId::PrivacyRedact)
+            .map(|warning| warning.message.clone())
+            .unwrap_or_else(|| "redaction is unavailable".to_owned());
+        Some(format!("{}: {reason}", path.display()))
+    } else {
+        None
+    };
     for thumbnail in doc.thumbnails_mut() {
         thumbnail.file_name = Some(names::thumbnail_file_name(
             &target.name,
@@ -382,11 +508,11 @@ fn process_photo_attempt(
                 label: thumbnail.label.clone(),
             }
         })?;
-        output::write_atomic(&target.web, file_name, &thumbnail.bytes)?;
+        output::write_atomic(&target.web, file_name, &thumbnail.bytes, settings.no_redact)?;
     }
     let json_name = names::json_file_name(&target.name)?;
-    output::write_atomic(&target.web, &json_name, &json)?;
-    Ok(())
+    output::write_atomic(&target.web, &json_name, &json, false)?;
+    Ok(without_thumbnails)
 }
 
 fn photo_target(path: &Path, settings: &Settings) -> Result<PhotoTarget, PhotoError> {

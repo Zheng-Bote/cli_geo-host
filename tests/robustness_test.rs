@@ -71,7 +71,12 @@ fn many_photos_in_parallel() -> Result<()> {
     for _ in 0..3 {
         let out = run_cli(&["--offline".to_owned(), path_arg(root)?])?;
         assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
-        assert_eq!(list_names(&root.join("web"))?.len(), 150);
+        let names = list_names(&root.join("web"))?;
+        assert_eq!(
+            names.iter().filter(|name| name.ends_with(".json")).count(),
+            150
+        );
+        assert_eq!(names.len(), 150 * 4);
     }
     Ok(())
 }

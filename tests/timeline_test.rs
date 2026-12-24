@@ -33,6 +33,8 @@ fn run_timeline(
     let context = StageContext {
         settings: &settings,
         places: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
     };
     Metadata.run(&mut doc, &context)?;
     Timeline.run(&mut doc, &context)?;
