@@ -6,7 +6,9 @@ use flagged_thumbs::model::{
     DisplayImageError, Document, ImageData, RedactionStatus, Region, Settings, ThumbnailFormat,
     SCHEMA_VERSION,
 };
-use flagged_thumbs::pipeline::{run_with, PhotoOutcome, PhotoStatus, MAX_PARALLEL_MODEL_RUNS};
+use flagged_thumbs::pipeline::{
+    run_with, PhotoOutcome, PhotoStatus, RunReport, MAX_PARALLEL_MODEL_RUNS,
+};
 use flagged_thumbs::stages::face_detection::FaceDetection;
 use flagged_thumbs::stages::image_convert::ImageConvert;
 use flagged_thumbs::stages::ocr_text::OcrText;
@@ -14,6 +16,7 @@ use flagged_thumbs::stages::ports::{
     FaceFinder, Stage, StageContext, TextReader, TextRegion, VisionError,
 };
 use flagged_thumbs::stages::privacy_redact::PrivacyRedact;
+use flagged_thumbs::stages::vision::{PaddleOcrEngine, YuNetDetector};
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -67,6 +70,14 @@ struct FailingFaces;
 
 impl FaceFinder for FailingFaces {
     fn find(&self, _image: &ImageData) -> Result<Vec<Region>, VisionError> {
+        Err(VisionError::Inference("test failure".to_owned()))
+    }
+}
+
+struct FailingText;
+
+impl TextReader for FailingText {
+    fn read(&self, _image: &ImageData) -> Result<Vec<TextRegion>, VisionError> {
         Err(VisionError::Inference("test failure".to_owned()))
     }
 }
@@ -369,6 +380,34 @@ fn regions_pixelated_rest_unchanged() -> Result<()> {
     assert_region_blocks(image, Region::new(50, 30, 1, 1), 6)?;
     assert_region_blocks(image, Region::new(58, 42, 6, 6), 6)?;
     assert_region_blocks(image, Region::new(35, 35, 2, 3), 2)?;
+
+    // The written thumbnails of every size are those of the redacted image.
+    let redacted = image::RgbImage::from_raw(original.width(), original.height(), expected)
+        .ok_or_else(|| anyhow!("invalid image size"))?;
+    let thumbnails = |bytes: Vec<u8>, no_redact: bool| -> Result<Vec<Vec<u8>>> {
+        let dir = tempdir()?;
+        fs::write(dir.path().join("photo.png"), bytes)?;
+        let settings = Settings {
+            sizes: vec![16, 32, 64],
+            ..self::settings(no_redact)
+        };
+        let mut ignore = |_: &PhotoOutcome| {};
+        run_with(dir.path(), &settings, &mut ignore, &text, &face_finder)?;
+        [16, 32, 64]
+            .iter()
+            .map(|size| {
+                Ok(fs::read(
+                    dir.path().join(format!("web/photo.png.{size}.jpg")),
+                )?)
+            })
+            .collect()
+    };
+    let source = png_bytes(64, 48, gradient)?;
+    let written = thumbnails(source.clone(), false)?;
+    assert_eq!(written, thumbnails(encode_png(&redacted)?, true)?);
+    for (redacted, plain) in written.iter().zip(thumbnails(source, true)?) {
+        assert_ne!(*redacted, plain);
+    }
     Ok(())
 }
 
@@ -430,6 +469,30 @@ fn failure_yields_json_without_thumbnails() -> Result<()> {
     assert!(warnings.iter().any(|warning| {
         warning["stage"] == "thumbnail" && warning["code"] == "redaction_unavailable"
     }));
+
+    let report_text = RunReport {
+        processed: 1,
+        skipped: 0,
+        failed: 0,
+        without_thumbnails: 1,
+    };
+    assert_eq!(report, report_text);
+    assert_eq!(
+        report.to_string(),
+        "processed: 1, skipped: 0, failed: 0, without thumbnails: 1"
+    );
+
+    let mut messages = Vec::new();
+    run_with(
+        root,
+        &settings,
+        &mut |outcome| messages.extend(outcome.message.clone()),
+        &FailingText,
+        &NO_FACES,
+    )?;
+    assert_eq!(messages.len(), 1);
+    assert!(messages[0].contains("text recognition was undetermined"));
+    assert_eq!(list_names(&web)?, ["photo.png.json"]);
 
     let mut doc = document_from_bytes(bytes, &settings)?;
     let failing = FailingFaces;
@@ -637,6 +700,17 @@ fn earlier_thumbnails_are_removed() -> Result<()> {
     let value = read_json(&web.join("photo.png.json"))?;
     assert_eq!(value["redaction"]["status"], "unavailable");
     assert_eq!(value["thumbnails"]["status"], "undetermined");
+
+    // An interrupted run with --no-redact can leave an unredacted temporary file behind.
+    let remnant = web.join(".flagged_thumbs-unredacted-x1.tmp");
+    let other = web.join(".flagged_thumbs-x2.tmp");
+    fs::write(&remnant, b"image")?;
+    fs::write(&other, b"json")?;
+    let mut ignore = |_: &PhotoOutcome| {};
+    run_with(root, &no_redact_settings, &mut ignore, &NO_TEXT, &NO_FACES)?;
+    assert!(remnant.exists() && other.exists());
+    run_with(root, &settings(false), &mut ignore, &NO_TEXT, &NO_FACES)?;
+    assert!(!remnant.exists() && other.exists());
     Ok(())
 }
 
@@ -712,6 +786,12 @@ fn repeat_gives_same_result() -> Result<()> {
         object.remove("processed_at");
     }
     assert_eq!(first_value, second_value);
+
+    let photo = image_data_from_fixture("formats/apollo11.png")?;
+    let (faces, texts) = (YuNetDetector::new()?, PaddleOcrEngine::new()?);
+    let first = (faces.find(&photo)?, texts.read(&photo)?);
+    assert!(!first.0.is_empty() && !first.1.is_empty());
+    assert_eq!(first, (faces.find(&photo)?, texts.read(&photo)?));
     Ok(())
 }
 

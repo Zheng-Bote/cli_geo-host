@@ -300,6 +300,34 @@ fn merge_lines(mut rects: Vec<Rect>) -> Vec<Rect> {
             .total_cmp(&(b.y0 + b.y1))
             .then(a.x0.total_cmp(&b.x0))
     });
+    // A box can close the gap between two lines found earlier, so repeat until nothing changes.
+    // Otherwise a tilted plate could fall into parts that do not count as a plate.
+    let mut lines = rects;
+    loop {
+        let before = lines.len();
+        lines = merge_pass(lines);
+        if lines.len() == before {
+            break;
+        }
+    }
+    // Reading order: rows (boxes overlapping vertically by >= 50 %), then left to right.
+    lines.sort_by(|a, b| a.y0.total_cmp(&b.y0));
+    let mut rows: Vec<Vec<Rect>> = Vec::new();
+    for l in lines {
+        match rows.last_mut() {
+            Some(row) if row.iter().any(|o| o.v_overlap(&l) >= LINE_MIN_V_OVERLAP) => row.push(l),
+            _ => rows.push(vec![l]),
+        }
+    }
+    rows.into_iter()
+        .flat_map(|mut row| {
+            row.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+            row
+        })
+        .collect()
+}
+
+fn merge_pass(rects: Vec<Rect>) -> Vec<Rect> {
     let mut lines: Vec<Rect> = Vec::new();
     for r in rects {
         let target = lines.iter_mut().find(|l| {
@@ -326,21 +354,7 @@ fn merge_lines(mut rects: Vec<Rect>) -> Vec<Rect> {
             None => lines.push(r),
         }
     }
-    // Reading order: rows (boxes overlapping vertically by >= 50 %), then left to right.
-    lines.sort_by(|a, b| a.y0.total_cmp(&b.y0));
-    let mut rows: Vec<Vec<Rect>> = Vec::new();
-    for l in lines {
-        match rows.last_mut() {
-            Some(row) if row.iter().any(|o| o.v_overlap(&l) >= LINE_MIN_V_OVERLAP) => row.push(l),
-            _ => rows.push(vec![l]),
-        }
-    }
-    rows.into_iter()
-        .flat_map(|mut row| {
-            row.sort_by(|a, b| a.x0.total_cmp(&b.x0));
-            row
-        })
-        .collect()
+    lines
 }
 
 fn touches_inner_tile_edge(width: u32, height: u32, tile: Tile, rect: &Rect) -> bool {
@@ -405,6 +419,25 @@ impl TextReader for PaddleOcrEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // privacy-redaction AC-11: a tilted plate found in three parts stays one line
+    #[test]
+    fn tilted_parts_form_one_line() {
+        let part = |x0: f32, y0: f32, x1: f32| Rect {
+            x0,
+            y0,
+            x1,
+            y1: y0 + 20.0,
+            score: 0.9,
+        };
+        let lines = merge_lines(vec![
+            part(0.0, 10.0, 30.0),
+            part(40.0, 12.0, 70.0),
+            part(80.0, 11.0, 130.0),
+        ]);
+        assert_eq!(lines.len(), 1);
+        assert_eq!((lines[0].x0, lines[0].x1), (0.0, 130.0));
+    }
 
     #[test]
     fn dictionary_has_umlauts() {

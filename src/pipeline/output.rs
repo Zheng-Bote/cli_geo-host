@@ -7,6 +7,8 @@ use tempfile::Builder;
 use thiserror::Error;
 
 const TEMP_PREFIX: &str = ".flagged_thumbs-";
+/// Marks temporary thumbnails of a run with `--no-redact`; starts with [`TEMP_PREFIX`].
+const UNREDACTED_TEMP_PREFIX: &str = ".flagged_thumbs-unredacted-";
 const TEMP_SUFFIX: &str = ".tmp";
 const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
 
@@ -85,8 +87,9 @@ pub fn ensure_web_dir(web: &Path) -> Result<(), OutputError> {
     }
 }
 
-/// Removes temporary remnants older than one hour from `web`.
-pub fn cleanup_stale_temps(web: &Path, now: SystemTime) -> Result<(), OutputError> {
+/// Removes temporary remnants older than one hour from `web`. If this run redacts, unredacted
+/// remnants of an interrupted run go at any age.
+pub fn cleanup_stale_temps(web: &Path, now: SystemTime, redact: bool) -> Result<(), OutputError> {
     let entries = fs::read_dir(web).map_err(|source| OutputError::Io {
         path: web.to_path_buf(),
         source,
@@ -111,13 +114,12 @@ pub fn cleanup_stale_temps(web: &Path, now: SystemTime) -> Result<(), OutputErro
         if !metadata.is_file() {
             continue;
         }
-        let Ok(modified) = metadata.modified() else {
-            continue;
-        };
-        let Ok(age) = now.duration_since(modified) else {
-            continue;
-        };
-        if age >= STALE_TEMP_AGE {
+        let stale = metadata
+            .modified()
+            .ok()
+            .and_then(|modified| now.duration_since(modified).ok())
+            .is_some_and(|age| age >= STALE_TEMP_AGE);
+        if stale || redact && name.starts_with(UNREDACTED_TEMP_PREFIX) {
             fs::remove_file(&path).map_err(|source| OutputError::Io {
                 path: path.clone(),
                 source,
@@ -163,7 +165,13 @@ fn remove_file_if_present(path: &Path) -> Result<(), OutputError> {
 }
 
 /// Writes `bytes` through a temporary file in `web` and renames it atomically to `file_name`.
-pub fn write_atomic(web: &Path, file_name: &str, bytes: &[u8]) -> Result<(), OutputError> {
+/// `unredacted` marks the temporary file as an image that was not redacted.
+pub fn write_atomic(
+    web: &Path,
+    file_name: &str,
+    bytes: &[u8],
+    unredacted: bool,
+) -> Result<(), OutputError> {
     let component = Path::new(file_name);
     if file_name.is_empty()
         || component.components().count() != 1
@@ -173,7 +181,12 @@ pub fn write_atomic(web: &Path, file_name: &str, bytes: &[u8]) -> Result<(), Out
         return Err(OutputError::InvalidName(file_name.to_owned()));
     }
     let mut builder = Builder::new();
-    builder.prefix(TEMP_PREFIX).suffix(TEMP_SUFFIX);
+    let prefix = if unredacted {
+        UNREDACTED_TEMP_PREFIX
+    } else {
+        TEMP_PREFIX
+    };
+    builder.prefix(prefix).suffix(TEMP_SUFFIX);
     // Temporary files are private by default, but a web server must be able to read the output.
     // The umask of the user still applies.
     #[cfg(unix)]

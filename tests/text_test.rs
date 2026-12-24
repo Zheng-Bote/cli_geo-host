@@ -3,12 +3,14 @@ mod common;
 use anyhow::{anyhow, Result};
 use common::*;
 use flagged_thumbs::model::{Document, ImageData, Settings};
+use flagged_thumbs::stages::face_detection::FaceDetection;
 use flagged_thumbs::stages::image_convert::ImageConvert;
 use flagged_thumbs::stages::metadata::Metadata;
 use flagged_thumbs::stages::ocr_text::{is_plate, OcrText};
 use flagged_thumbs::stages::ports::{
     Region, Stage, StageContext, TextReader, TextRegion, VisionError,
 };
+use flagged_thumbs::stages::privacy_redact::PrivacyRedact;
 use flagged_thumbs::stages::vision::{self, PaddleOcrEngine};
 use std::fs;
 use std::path::Path;
@@ -84,6 +86,22 @@ fn run_ocr(doc: &mut Document, settings: &Settings, reader: &dyn TextReader) -> 
     Ok(())
 }
 
+/// Runs text recognition and redaction and returns the redacted image.
+fn redacted_image(bytes: Vec<u8>, reader: &dyn TextReader) -> Result<ImageData> {
+    let settings = Settings::default();
+    let mut doc = document_with_image(bytes, &settings)?;
+    let context = StageContext {
+        settings: &settings,
+        places: None,
+        text: reader,
+        faces: &NO_FACES,
+    };
+    OcrText.run(&mut doc, &context)?;
+    FaceDetection.run(&mut doc, &context)?;
+    PrivacyRedact.run(&mut doc, &context)?;
+    Ok(doc.display_image()?.clone())
+}
+
 fn ocr_record(
     bytes: Vec<u8>,
     settings: &Settings,
@@ -110,12 +128,20 @@ fn plates_found_also_in_large_photos() -> Result<()> {
             ("original", fs::read(fixture_path(fixture))?),
             ("large", large_photo_bytes(fixture)?),
         ] {
-            let value = ocr_record(bytes, &settings, &engine)?;
+            let value = ocr_record(bytes.clone(), &settings, &engine)?;
             assert_eq!(
                 value["plates"]["status"], "found",
                 "{fixture} {label}: {value}"
             );
             assert_eq!(value["plates"]["count"], 1, "{fixture} {label}: {value}");
+            // The same recognition must not find a plate in the redacted image any more.
+            for reading in engine.read(&redacted_image(bytes, &engine)?)? {
+                assert!(
+                    !is_plate(&reading.text),
+                    "{fixture} {label}: plate still readable at {:?}",
+                    reading.region
+                );
+            }
         }
     }
     Ok(())
@@ -132,7 +158,7 @@ fn plate_inside_longer_line() -> Result<()> {
 
     let settings = default_settings();
     let bytes = fs::read(fixture_path("photos/apollo11.jpg"))?;
-    let mut doc = document_with_image(bytes, &settings)?;
+    let mut doc = document_with_image(bytes.clone(), &settings)?;
     let reader = FixedText {
         readings: vec![
             reading(10, 10, "Parkplatz OD AL 1509 frei", 0.9, false),
@@ -157,6 +183,16 @@ fn plate_inside_longer_line() -> Result<()> {
         items[0],
         "\u{d6}ffnungszeiten: Mo\u{2013}Fr 8\u{2013}18 Uhr"
     );
+
+    // The whole line of 200 x 20 pixels at 10,10 is redacted: margin 3, blocks of 13 pixels.
+    let image = redacted_image(bytes, &reader)?;
+    for (left, top) in [(7, 7), (7, 20), (7 + 15 * 13, 7), (7 + 15 * 13, 20)] {
+        for y in top..(top + 13).min(33) {
+            for x in left..(left + 13).min(213) {
+                assert_eq!(image.pixel(x, y), image.pixel(left, top), "pixel {x},{y}");
+            }
+        }
+    }
     Ok(())
 }
 

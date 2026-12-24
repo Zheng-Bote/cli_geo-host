@@ -31,17 +31,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let mut summary = format!(
-        "processed: {}, skipped: {}, failed: {}",
-        report.processed, report.skipped, report.failed
-    );
-    if report.without_thumbnails > 0 {
-        summary.push_str(&format!(
-            ", without thumbnails: {}",
-            report.without_thumbnails
-        ));
-    }
-    println!("{summary}");
+    println!("{report}");
     if report.failed > 0 {
         ExitCode::from(1)
     } else {

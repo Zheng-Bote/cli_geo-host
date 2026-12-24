@@ -84,6 +84,20 @@ pub struct RunReport {
     pub without_thumbnails: usize,
 }
 
+impl std::fmt::Display for RunReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "processed: {}, skipped: {}, failed: {}",
+            self.processed, self.skipped, self.failed
+        )?;
+        if self.without_thumbnails > 0 {
+            write!(f, ", without thumbnails: {}", self.without_thumbnails)?;
+        }
+        Ok(())
+    }
+}
+
 /// Invalid invocation or unreadable input before processing starts.
 #[derive(Debug, Error)]
 pub enum RunError {
@@ -283,8 +297,8 @@ where
     let webs: BTreeSet<PathBuf> = photos.iter().map(|path| names::output_dir(path)).collect();
     for web in &webs {
         if let Ok(WebState::Directory) = output::check_web_dir(web) {
-            // Leftovers are harmless; a photo reports its own error if the folder is unusable.
-            let _ = output::cleanup_stale_temps(web, SystemTime::now());
+            // Not fatal: a photo reports its own error if the folder is unusable.
+            let _ = output::cleanup_stale_temps(web, SystemTime::now(), !settings.no_redact);
         }
     }
     if photos.is_empty() {
@@ -494,10 +508,10 @@ fn process_photo_attempt(
                 label: thumbnail.label.clone(),
             }
         })?;
-        output::write_atomic(&target.web, file_name, &thumbnail.bytes)?;
+        output::write_atomic(&target.web, file_name, &thumbnail.bytes, settings.no_redact)?;
     }
     let json_name = names::json_file_name(&target.name)?;
-    output::write_atomic(&target.web, &json_name, &json)?;
+    output::write_atomic(&target.web, &json_name, &json, false)?;
     Ok(without_thumbnails)
 }
 

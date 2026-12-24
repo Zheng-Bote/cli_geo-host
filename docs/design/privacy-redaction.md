@@ -70,7 +70,7 @@ pub trait FaceFinder: Sync {
 
 ### Text
 
-- Vor- und Nachverarbeitung und das Zusammenfassen zu Zeilen wie im Quellprojekt (`plugins/ocr-text/src/paddle.rs`).
+- Vor- und Nachverarbeitung und das Zusammenfassen zu Zeilen wie im Quellprojekt (`plugins/ocr-text/src/paddle.rs`). Zusammengefasst wird aber so lange, bis sich nichts mehr ändert, damit ein schräg stehendes Kennzeichen nicht in Teile zerfällt.
 - Die Eingabe zum Lesen ist höchstens 3200 Pixel breit; breitere Zeilen werden gestaucht.
 - Je Foto werden höchstens 1000 Zeilen gelesen. Sind es mehr, ist das Ergebnis nicht bestimmbar, denn unter den ungelesenen könnte ein Kennzeichen sein.
 - Zeilen aus verschiedenen Durchläufen gelten als dieselbe Stelle, wenn sie sich zu mindestens der Hälfte der kleineren Fläche überdecken. Fürs JSON zählt je Stelle die Lesung aus der Zeile, die kein Kachelrand abschneidet, bei mehreren die sicherste.
@@ -95,6 +95,7 @@ pub trait FaceFinder: Sync {
 - **Rand:** 15 % der kürzeren Seite auf jeder Seite der Fläche, begrenzt durch das Bild.
 - **Blöcke:** Die kürzere Seite wird bei Gesichtern in höchstens 6, bei Kennzeichen in höchstens 2 Blöcke geteilt; die Blockgröße wird aufgerundet. Bei Kennzeichen blieben mit 6 Blöcken Umrisse der Zeichen erhalten.
 - Jeder Block erhält den Mittelwert seiner Pixel. Überlappende Flächen werden nacheinander bearbeitet.
+- **Reste nach einem Abbruch:** Vorläufige Thumbnails eines Laufs mit `--no-redact` heißen `.flagged_thumbs-unredacted-<zufällig>.tmp`. Ein Lauf mit Schwärzung entfernt sie zu Beginn, unabhängig vom Alter.
 
 ## Datenmodell
 
