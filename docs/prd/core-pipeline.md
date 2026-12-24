@@ -6,6 +6,9 @@ touches:
   - Cargo.toml
   - src/**
   - tests/**
+  - data/**
+  - tools/**
+  - NOTICE
 ---
 
 # PRD — Kern: Fotos auswerten und Thumbnails erzeugen (`core-pipeline`)
@@ -67,6 +70,7 @@ Die Reihenfolge ist verbindlich und entspricht der `config.yaml` des Quellprojek
 | :--- | :--- | :--- |
 | `--recursive` | aus | verarbeitet auch Unterordner; jeder bekommt sein eigenes `web` |
 | `--offline` | aus | schaltet jeden Netzzugriff ab |
+| `--geocoder-url <URL>` | Nominatim | stellt den Online-Dienst um, nur `https` |
 | `--no-redact` | aus | verzichtet ausdrücklich auf die Schwärzung |
 | `--sizes <px,…>` | `128,512,1024` | längste Seite der Thumbnails |
 | `--format <avif\|jpeg>` | `avif` | Format der Thumbnails |
@@ -118,14 +122,20 @@ Die Verfassung verlangt die Schwärzung als Vorgabe und verbietet den Rückfall 
 - **AC-16** Ohne `--no-redact` entsteht kein Thumbnail. Die JSON-Datei entsteht trotzdem und nennt die fehlende Schwärzung als Grund. Das Programm weist einmal je Lauf darauf hin; der Exit-Code ändert sich dadurch nicht.
 - **AC-17** Thumbnails enthalten weder EXIF-, IPTC- oder XMP-Daten noch eingebettete Vorschaubilder.
 
+- **AC-27** Hat das Original ein lesbares ICC-Farbprofil, sind die Thumbnails nach sRGB umgerechnet.
+
 ### Ort und Land
 
 - **AC-18** Liegt ein Ort der eingebetteten Daten höchstens 25 km entfernt, kommen Land, Region, Kreis und Ort ohne Netzzugriff von dort. Angaben, die dort fehlen, bleiben leer.
 - **AC-19** Findet sich dort kein Ort und fehlt `--offline`, wird der per ADR festgelegte Dienst über HTTPS gefragt. Die Anfrage enthält Koordinaten mit höchstens zwei Nachkommastellen, unabhängig von `--gps-decimals`, und weder Dateinamen noch andere Metadaten.
-- **AC-20** Über alle Fotos eines Laufs hinweg geht höchstens eine Anfrage pro Sekunde an den Dienst. Gleiche gerundete Koordinaten werden je Lauf nur einmal angefragt.
+- **AC-20** Über alle Fotos eines Laufs hinweg geht höchstens eine Anfrage pro Sekunde an den Dienst. Gleiche gerundete Koordinaten werden je Lauf nur einmal angefragt. Ein früheres Ergebnis des Dienstes zu denselben gerundeten Koordinaten wird aus der vorhandenen JSON-Datei des Fotos übernommen, sofern `--gps-decimals` mindestens 2 ist.
 - **AC-21** Mit `--offline` findet kein Netzzugriff statt.
 - **AC-22** Antwortet der Dienst nicht, fehlerhaft oder mit zu langer Antwort, bleibt der Ort leer und gilt als nicht bestimmt. Das Foto wird trotzdem vollständig verarbeitet und zählt nicht als fehlgeschlagen.
-- **AC-23** Zu jedem vergebenen Ländercode nach ISO 3166-1 alpha-2 enthält das JSON Flaggen-Emoji, Ländername, Kontinent und Weltregion. Ohne gültigen Ländercode bleiben diese Felder leer; Platzhalter wie „Global / Unknown“ gibt es nicht.
+- **AC-23** Zu jedem vergebenen Ländercode nach ISO 3166-1 alpha-2 und zu `XK` (Kosovo) enthält das JSON Flaggen-Emoji, Ländername, Kontinent und Weltregion. Ohne gültigen Ländercode bleiben diese Felder leer; Platzhalter wie „Global / Unknown“ gibt es nicht.
+
+- **AC-28** `--geocoder-url` leitet alle Anfragen an die angegebene Adresse; eine Adresse ohne `https` führt zu Exit-Code `2`.
+- **AC-29** Nach HTTP 403 oder 429 und nach 500 Anfragen fragt das Programm in diesem Lauf nicht mehr. Die übrigen Orte gelten als nicht bestimmt.
+- **AC-30** Das JSON nennt die Quelle der Ortsangaben, bei Angaben des Dienstes mit „© OpenStreetMap contributors“ und Lizenz.
 
 ### Aufnahmezeit
 
@@ -137,15 +147,16 @@ Die Verfassung verlangt die Schwärzung als Vorgabe und verbietet den Rückfall 
 - Zeiten ohne Zeitzone gelten nicht mehr stillschweigend als UTC (AC-25).
 - Die Länderliste ist vollständig; das Quellprojekt kennt nur rund 60 Länder (AC-23).
 - Koordinaten werden schon im Kern gerundet, auch vor der Online-Abfrage (AC-11, AC-19).
-- Abfrageergebnisse werden nur für die Dauer eines Laufs gemerkt, weil es keine Datenbank gibt (AC-20).
+- Abfrageergebnisse werden im Lauf und über die JSON-Datei des Fotos gemerkt, weil es keine Datenbank gibt (AC-20).
+- Farbprofile werden bei Thumbnails berücksichtigt (AC-27).
 
-## Vor der Umsetzung zu entscheiden
+## Entscheidungen zur Umsetzung
 
-Diese Punkte brauchen nach der Verfassung ein ADR:
+Diese Punkte sind mit angenommenen ADRs entschieden:
 
-1. Bilddecoder und AVIF-Encoder.
-2. Herkunft, Einbettung und Lizenz der Orts- und Länderdaten.
-3. Der Online-Dienst für Ortsnamen samt Nutzungsregeln und der HTTPS-Client.
-4. Weitere Abhängigkeiten, etwa für Kommandozeile, Metadaten, Zeitzonen und Parallelverarbeitung.
+1. [ADR 0001](../adr/0001-image-codecs.md): Bilddecoder, AVIF-Encoder und Arbeitsbild
+2. [ADR 0002](../adr/0002-offline-geodata.md): eingebettete Orts- und Länderdaten
+3. [ADR 0003](../adr/0003-geocoding-service.md): Online-Dienst und HTTPS-Client
+4. [ADR 0004](../adr/0004-core-dependencies.md): weitere Abhängigkeiten
 
 Dateinamen, JSON-Schema und Schichten legt die Tech Spec fest.
