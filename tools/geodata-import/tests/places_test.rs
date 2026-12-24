@@ -73,7 +73,7 @@ fn build(dir: &Path) -> Vec<u8> {
 
 // names follow ADR 0002 — preferred local name else the GeoNames main name, first country language in multilingual countries, local_country short form or empty, nothing taken from another place
 #[test]
-fn test_ac7_name_rules() {
+fn name_rules() {
     let dir = fixture("ac7");
     let bytes = build(&dir);
     let g = Gazetteer::parse(&bytes).unwrap();
@@ -123,7 +123,7 @@ fn test_ac7_name_rules() {
 
 // the same inputs give byte-identical output, PPLX is dropped, the header carries format version and dump date, broken input aborts with file and line
 #[test]
-fn test_ac8_deterministic_and_versioned() {
+fn deterministic_and_versioned() {
     let dir = fixture("ac8");
     let (a, stats) = geodata_import::places::build(&dir, "2026-11-27").unwrap();
     let b = build(&dir);
@@ -174,7 +174,7 @@ fn test_ac8_deterministic_and_versioned() {
 
 // a short form is used only as a whole word sequence of the base name (lowest id among several); a contained fragment or a short form not in the base name is ignored; output stays deterministic
 #[test]
-fn test_ac4_short_form_rule() {
+fn short_form_rule() {
     use geodata_import::places::contains_words;
     assert!(contains_words("State of Salzburg", "Salzburg"));
     assert!(contains_words("Canton of Basel-City", "Basel-City"));

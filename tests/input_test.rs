@@ -1,0 +1,189 @@
+mod common;
+
+use anyhow::Result;
+use common::*;
+use serde_json::Value;
+use std::fs;
+use tempfile::tempdir;
+
+// core-pipeline AC-1: a single photo writes only its own output into the sibling web folder
+#[test]
+fn single_photo_only() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    copy_fixture("formats/apollo11.png", &root.join("a.png"))?;
+    copy_fixture("photos/apollo11.jpg", &root.join("b.jpg"))?;
+    let out = run_cli(&[
+        "--offline".to_owned(),
+        "--no-redact".to_owned(),
+        path_arg(&root.join("a.png"))?,
+    ])?;
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
+    assert!(root.join("web/a.png.json").is_file());
+    assert!(!root.join("web/b.jpg.json").exists());
+    assert_eq!(list_names(&root.join("web"))?, ["a.png.json"]);
+    Ok(())
+}
+
+// core-pipeline AC-2: folders recurse only with --recursive and skip web, hidden and linked directories
+#[test]
+fn folder_and_recursive() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    copy_fixture("formats/apollo11.png", &root.join("top.png"))?;
+    copy_fixture("formats/apollo11.png", &root.join("sub/nested.png"))?;
+    copy_fixture("formats/apollo11.png", &root.join(".hidden.png"))?;
+    copy_fixture("formats/apollo11.png", &root.join(".hidden_dir/photo.png"))?;
+    copy_fixture("formats/apollo11.png", &root.join("web/inside.png"))?;
+
+    #[cfg(unix)]
+    let external = {
+        let external_dir = tempdir()?;
+        let external_path = external_dir.path().to_path_buf();
+        copy_fixture("formats/apollo11.png", &external_path.join("linked.png"))?;
+        std::os::unix::fs::symlink(&external_path, root.join("linked"))?;
+        Some((external_dir, external_path))
+    };
+
+    let flat = run_cli(&[
+        "--offline".to_owned(),
+        "--no-redact".to_owned(),
+        path_arg(root)?,
+    ])?;
+    assert_eq!(
+        flat.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_text(&flat)
+    );
+    assert!(root.join("web/top.png.json").is_file());
+    assert!(!root.join("sub/web/nested.png.json").exists());
+    assert!(!root.join("web/inside.png.json").exists());
+    let flat_stdout = stdout_text(&flat);
+    assert!(flat_stdout.contains("processed: 1"), "{flat_stdout}");
+    assert!(flat_stdout.contains("failed: 0"), "{flat_stdout}");
+
+    let recursive = run_cli(&[
+        "--offline".to_owned(),
+        "--no-redact".to_owned(),
+        "--recursive".to_owned(),
+        path_arg(root)?,
+    ])?;
+    assert_eq!(
+        recursive.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_text(&recursive)
+    );
+    assert!(root.join("web/top.png.json").is_file());
+    assert!(root.join("sub/web/nested.png.json").is_file());
+    assert!(!root.join(".hidden_dir/web/photo.png.json").exists());
+    assert!(!root.join("web/.hidden.png.json").exists());
+    assert!(!root.join("web/inside.png.json").exists());
+    let recursive_stdout = stdout_text(&recursive);
+    assert!(
+        recursive_stdout.contains("processed: 2"),
+        "{recursive_stdout}"
+    );
+    assert!(recursive_stdout.contains("failed: 0"), "{recursive_stdout}");
+    #[cfg(unix)]
+    if let Some((_guard, external_path)) = external {
+        assert!(!external_path.join("web").exists());
+    }
+    Ok(())
+}
+
+fn strip_processed_at(mut value: Value) -> Value {
+    if let Some(map) = value.as_object_mut() {
+        map.remove("processed_at");
+    }
+    value
+}
+
+// core-pipeline AC-3: single and folder runs agree and repeated runs differ at most in processed_at
+#[test]
+fn single_equals_folder_and_repeat() -> Result<()> {
+    let single_dir = tempdir()?;
+    let single_root = single_dir.path();
+    fs::create_dir_all(single_root)?;
+    copy_fixture("formats/apollo11.png", &single_root.join("apollo11.png"))?;
+    let single = run_cli(&[
+        "--offline".to_owned(),
+        "--no-redact".to_owned(),
+        path_arg(&single_root.join("apollo11.png"))?,
+    ])?;
+    assert_eq!(
+        single.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_text(&single)
+    );
+    let single_json = read_json(&single_root.join("web/apollo11.png.json"))?;
+
+    let folder_dir = tempdir()?;
+    let folder_root = folder_dir.path();
+    fs::create_dir_all(folder_root)?;
+    copy_fixture("formats/apollo11.png", &folder_root.join("apollo11.png"))?;
+    let folder = run_cli(&[
+        "--offline".to_owned(),
+        "--no-redact".to_owned(),
+        path_arg(folder_root)?,
+    ])?;
+    assert_eq!(
+        folder.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_text(&folder)
+    );
+    let folder_json = read_json(&folder_root.join("web/apollo11.png.json"))?;
+    assert_eq!(
+        strip_processed_at(single_json),
+        strip_processed_at(folder_json.clone())
+    );
+
+    let repeat = run_cli(&[
+        "--offline".to_owned(),
+        "--no-redact".to_owned(),
+        path_arg(folder_root)?,
+    ])?;
+    assert_eq!(
+        repeat.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_text(&repeat)
+    );
+    let repeat_json = read_json(&folder_root.join("web/apollo11.png.json"))?;
+    assert_eq!(
+        strip_processed_at(folder_json),
+        strip_processed_at(repeat_json)
+    );
+    Ok(())
+}
+
+// core-pipeline AC-2: only a folder named web itself is refused, and linked photos are read
+#[test]
+fn web_in_path_and_linked_photo() -> Result<()> {
+    let dir = tempdir()?;
+    let photos = dir.path().join("web/album");
+    copy_fixture("formats/apollo11.png", &photos.join("a.png"))?;
+    for input in [photos.clone(), photos.join("a.png")] {
+        let out = run_cli(&["--offline".to_owned(), path_arg(&input)?])?;
+        assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
+    }
+    assert!(photos.join("web/a.png.json").is_file());
+
+    copy_fixture("formats/apollo11.png", &photos.join("web/b.png"))?;
+    for input in [photos.join("web"), photos.join("web/b.png")] {
+        let out = run_cli(&["--offline".to_owned(), path_arg(&input)?])?;
+        assert_eq!(out.status.code(), Some(2), "{}", input.display());
+    }
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(photos.join("a.png"), photos.join("link.png"))?;
+        let out = run_cli(&["--offline".to_owned(), path_arg(&photos)?])?;
+        assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
+        assert!(photos.join("web/link.png.json").is_file());
+    }
+    Ok(())
+}

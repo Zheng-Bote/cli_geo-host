@@ -42,6 +42,10 @@ tempfile = "3"
 anyhow = "1"
 thiserror = "2"
 
+# Codecs are unusably slow without optimisation; this keeps the tests fast.
+[profile.dev.package."*"]
+opt-level = 2
+
 [profile.release]
 # catch_unwind per photo needs unwinding (ADR 0001).
 panic = "unwind"

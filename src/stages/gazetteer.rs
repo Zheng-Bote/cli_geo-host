@@ -419,7 +419,7 @@ mod tests {
 
     // the reader rejects a file with an unknown format version, a wrong magic or a wrong length
     #[test]
-    fn test_ac8_rejects_unknown_version() {
+    fn rejects_unknown_version() {
         assert!(Gazetteer::parse(PLACES).is_ok(), "embedded data must parse");
         let mut v2 = PLACES.to_vec();
         v2[4..6].copy_from_slice(&2u16.to_le_bytes());

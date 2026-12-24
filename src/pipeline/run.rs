@@ -1,0 +1,380 @@
+use super::discover::{self, DiscoverError};
+use super::names::{self, NameError};
+use super::order::STAGE_ORDER;
+use super::output::{self, OutputError, WebState};
+use crate::model::{Document, ModelError, RecordError, Settings, StageId};
+use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
+use crate::stages::ports::{Stage, StageContext, StageError};
+use chrono::Utc;
+use std::any::Any;
+use std::collections::{BTreeSet, VecDeque};
+use std::ffi::OsStr;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Condvar, Mutex};
+use std::time::SystemTime;
+use thiserror::Error;
+
+/// Maximum input file size (512 MiB).
+pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
+/// Maximum pixels being decoded or held at the same time.
+pub const PIXEL_BUDGET: u64 = 200_000_000;
+
+/// Final status of one discovered photo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhotoStatus {
+    Processed,
+    Failed,
+    Skipped,
+}
+
+/// Outcome of one photo, delivered in completion order.
+#[derive(Debug, Clone)]
+pub struct PhotoOutcome {
+    pub path: PathBuf,
+    pub status: PhotoStatus,
+    pub message: Option<String>,
+}
+
+/// Counts of a completed run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RunReport {
+    pub processed: usize,
+    pub skipped: usize,
+    pub failed: usize,
+}
+
+/// Invalid invocation or unreadable input before processing starts.
+#[derive(Debug, Error)]
+pub enum RunError {
+    #[error(transparent)]
+    Discover(#[from] DiscoverError),
+}
+
+#[derive(Debug, Error)]
+enum PhotoError {
+    #[error(transparent)]
+    Name(#[from] NameError),
+    #[error(transparent)]
+    Output(#[from] OutputError),
+    #[error(transparent)]
+    ImageConvert(#[from] ImageConvertError),
+    #[error(transparent)]
+    Stage(#[from] StageError),
+    #[error(transparent)]
+    Model(#[from] ModelError),
+    #[error(transparent)]
+    Record(#[from] RecordError),
+    #[error(transparent)]
+    Budget(#[from] BudgetError),
+    #[error("file name is not valid UTF-8: {}", path.display())]
+    InvalidFileName { path: PathBuf },
+    #[error("cannot read input file: {source}")]
+    Read {
+        #[source]
+        source: io::Error,
+    },
+    #[error("file is {len} bytes, more than the limit of {limit}")]
+    FileTooLarge { len: u64, limit: u64 },
+    #[error("cannot serialize JSON: {0}")]
+    Json(String),
+}
+
+#[derive(Debug, Error)]
+enum BudgetError {
+    #[error("photo needs {pixels} pixels, more than the budget of {limit}")]
+    TooLarge { pixels: u64, limit: u64 },
+}
+
+struct PixelBudget {
+    used: Mutex<u64>,
+    ready: Condvar,
+}
+
+impl PixelBudget {
+    fn new() -> Self {
+        Self {
+            used: Mutex::new(0),
+            ready: Condvar::new(),
+        }
+    }
+
+    fn acquire(&self, pixels: u64) -> Result<BudgetGuard<'_>, BudgetError> {
+        if pixels > PIXEL_BUDGET {
+            return Err(BudgetError::TooLarge {
+                pixels,
+                limit: PIXEL_BUDGET,
+            });
+        }
+        let mut used = self
+            .used
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            let next = used.saturating_add(pixels);
+            if next <= PIXEL_BUDGET {
+                *used = next;
+                return Ok(BudgetGuard {
+                    budget: self,
+                    pixels,
+                });
+            }
+            used = self
+                .ready
+                .wait(used)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+    }
+}
+
+struct BudgetGuard<'a> {
+    budget: &'a PixelBudget,
+    pixels: u64,
+}
+
+impl Drop for BudgetGuard<'_> {
+    fn drop(&mut self) {
+        let mut used = self
+            .budget
+            .used
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *used = used.saturating_sub(self.pixels);
+        self.budget.ready.notify_all();
+    }
+}
+
+struct PhotoTarget {
+    web: PathBuf,
+    name: String,
+}
+
+/// Runs the pipeline on one input path, reporting each finished photo to `on_photo`.
+pub fn run<F>(input: &Path, settings: &Settings, on_photo: &mut F) -> Result<RunReport, RunError>
+where
+    F: FnMut(&PhotoOutcome),
+{
+    let discovery = discover::discover(input, settings.recursive)?;
+    let skipped = discovery.skipped;
+    let photos = discovery.photos;
+    let mut processed = 0usize;
+    let mut failed = 0usize;
+    for (path, reason) in discovery.unreadable {
+        failed += 1;
+        on_photo(&PhotoOutcome {
+            message: Some(format!("{}: cannot read: {reason}", path.display())),
+            path,
+            status: PhotoStatus::Failed,
+        });
+    }
+    // Once per folder and before any thread writes, so that no thread sees files of another one.
+    let webs: BTreeSet<PathBuf> = photos.iter().map(|path| names::output_dir(path)).collect();
+    for web in &webs {
+        if let Ok(WebState::Directory) = output::check_web_dir(web) {
+            // Leftovers are harmless; a photo reports its own error if the folder is unusable.
+            let _ = output::cleanup_stale_temps(web, SystemTime::now());
+        }
+    }
+    if photos.is_empty() {
+        return Ok(RunReport {
+            processed,
+            skipped,
+            failed,
+        });
+    }
+    let photo_count = photos.len();
+    let workers = std::thread::available_parallelism()
+        .map(|value| value.get())
+        .unwrap_or(1)
+        .min(photo_count);
+    let queue = Mutex::new(VecDeque::from(photos));
+    let budget = PixelBudget::new();
+    let (sender, receiver) = mpsc::channel();
+
+    let outcomes = std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let sender = sender.clone();
+            let queue = &queue;
+            let budget = &budget;
+            scope.spawn(move || loop {
+                let next = {
+                    let mut queue = queue
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    queue.pop_front()
+                };
+                let Some(path) = next else {
+                    break;
+                };
+                let outcome = process_photo(&path, settings, budget);
+                if sender.send(outcome).is_err() {
+                    break;
+                }
+            });
+        }
+        drop(sender);
+        let mut outcomes = Vec::with_capacity(photo_count);
+        while let Ok(outcome) = receiver.recv() {
+            on_photo(&outcome);
+            outcomes.push(outcome);
+        }
+        outcomes
+    });
+
+    for outcome in &outcomes {
+        match outcome.status {
+            PhotoStatus::Processed => processed += 1,
+            PhotoStatus::Failed => failed += 1,
+            PhotoStatus::Skipped => {}
+        }
+    }
+    Ok(RunReport {
+        processed,
+        skipped,
+        failed,
+    })
+}
+
+fn process_photo(path: &Path, settings: &Settings, budget: &PixelBudget) -> PhotoOutcome {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        process_photo_attempt(path, settings, budget)
+    }));
+    match result {
+        Ok(Ok(())) => PhotoOutcome {
+            path: path.to_path_buf(),
+            status: PhotoStatus::Processed,
+            message: None,
+        },
+        Ok(Err(error)) => {
+            cleanup_failed_outputs(path);
+            PhotoOutcome {
+                path: path.to_path_buf(),
+                status: PhotoStatus::Failed,
+                message: Some(format!("{}: {error}", path.display())),
+            }
+        }
+        Err(payload) => {
+            cleanup_failed_outputs(path);
+            PhotoOutcome {
+                path: path.to_path_buf(),
+                status: PhotoStatus::Failed,
+                message: Some(format!(
+                    "{}: processing panicked: {}",
+                    path.display(),
+                    panic_message(payload)
+                )),
+            }
+        }
+    }
+}
+
+fn process_photo_attempt(
+    path: &Path,
+    settings: &Settings,
+    budget: &PixelBudget,
+) -> Result<(), PhotoError> {
+    let target = photo_target(path, settings)?;
+    output::check_web_dir(&target.web)?;
+    let bytes = read_limited(path)?;
+    let preflight = image_convert::preflight(&bytes)?;
+    let _budget_guard = budget.acquire(preflight.pixels())?;
+    let modified_at = fs::metadata(path)
+        .ok()
+        .and_then(|metadata| metadata.modified().ok());
+    let mut doc = Document::new(target.name.clone(), bytes, modified_at, settings.clone());
+    let context = StageContext {
+        settings,
+        places: None,
+    };
+    for stage_id in STAGE_ORDER {
+        match stage_id {
+            StageId::ImageConvert => ImageConvert.run(&mut doc, &context)?,
+            other => doc.mark_not_implemented(other),
+        }
+    }
+    if !settings.no_redact {
+        doc.add_warning(
+            StageId::Thumbnail,
+            "redaction_unavailable",
+            "redaction is not available yet; no thumbnails were created",
+        );
+    }
+    let record = doc.photo_record(Utc::now())?;
+    let mut json =
+        serde_json::to_vec_pretty(&record).map_err(|error| PhotoError::Json(error.to_string()))?;
+    json.push(b'\n');
+
+    output::ensure_web_dir(&target.web)?;
+    output::remove_old_outputs(&target.web, &target.name)?;
+    for thumbnail in doc.thumbnails() {
+        let file_name = thumbnail.file_name.as_deref().ok_or_else(|| {
+            RecordError::MissingThumbnailFileName {
+                label: thumbnail.label.clone(),
+            }
+        })?;
+        output::write_atomic(&target.web, file_name, &thumbnail.bytes)?;
+    }
+    let json_name = names::json_file_name(&target.name)?;
+    output::write_atomic(&target.web, &json_name, &json)?;
+    Ok(())
+}
+
+fn photo_target(path: &Path, settings: &Settings) -> Result<PhotoTarget, PhotoError> {
+    let name = path
+        .file_name()
+        .and_then(OsStr::to_str)
+        .ok_or_else(|| PhotoError::InvalidFileName {
+            path: path.to_path_buf(),
+        })?
+        .to_owned();
+    names::validate_photo_names(&name, settings)?;
+    Ok(PhotoTarget {
+        web: names::output_dir(path),
+        name,
+    })
+}
+
+fn read_limited(path: &Path) -> Result<Vec<u8>, PhotoError> {
+    let read = |source| PhotoError::Read { source };
+    let file = File::open(path).map_err(read)?;
+    let len = file.metadata().map_err(read)?.len();
+    let too_large = |len| PhotoError::FileTooLarge {
+        len,
+        limit: MAX_FILE_BYTES,
+    };
+    if len > MAX_FILE_BYTES {
+        return Err(too_large(len));
+    }
+    // The file may grow while it is read, so the limit applies to the read itself.
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(read)?;
+    let len = bytes.len() as u64;
+    if len > MAX_FILE_BYTES {
+        return Err(too_large(len));
+    }
+    Ok(bytes)
+}
+
+fn cleanup_failed_outputs(path: &Path) {
+    let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+        return;
+    };
+    let web = names::output_dir(path);
+    if let Ok(WebState::Directory) = output::check_web_dir(&web) {
+        let _ = output::remove_old_outputs(&web, name);
+    }
+}
+
+fn panic_message(payload: Box<dyn Any + Send>) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_owned()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "unknown panic".to_owned()
+    }
+}
