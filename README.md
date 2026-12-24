@@ -23,6 +23,9 @@ flagged_thumbs IMG_1.jpg
 # Ordner rekursiv
 flagged_thumbs --recursive fotos/
 
+# Wetter zur Aufnahme erfragen; nur für nicht kommerzielle Nutzung
+flagged_thumbs --weather fotos/
+
 # Thumbnails ohne Schwärzung: Gesichter und Kennzeichen bleiben sichtbar
 flagged_thumbs --no-redact fotos/
 
@@ -50,6 +53,10 @@ web/IMG_1.jpg.128.avif   Thumbnail
 | `--format <avif\|jpeg>` | `avif` | Format der Thumbnails |
 | `--gps-decimals <0–6>` | `2` | Nachkommastellen der Koordinaten im JSON |
 | `--timezone <Zone>` | keine | Zeitzone für Aufnahmezeiten ohne eigenen Versatz: IANA-Name, `UTC` oder Versatz wie `+02:00` |
+| `--tag-model <FILE>` | `clip-vit-b32-vision-int8.onnx` neben dem Programm | Ort der Modelldatei für die Schlagwörter |
+| `--weather` | aus | fragt das Wetter zur Aufnahme bei Open-Meteo ab; nur für nicht kommerzielle Nutzung |
+
+`--offline` hat Vorrang vor `--weather`.
 
 ## Schwärzung
 
@@ -67,6 +74,57 @@ Die Erkennung findet nicht alles; was übersehen werden kann, steht in den
 verpixelt: Kurze Texte aus Buchstaben und Ziffern gelten als Kennzeichen, und
 Tierköpfe oder Figuren können als Gesicht gelten. Und Verpixeln ist kein Löschen:
 Grobe Farben bleiben erhalten.
+
+## Schlagwörter
+
+Jedes Foto bekommt höchstens fünf englische Schlagwörter zum Bildinhalt, mit
+Wahrscheinlichkeit und absteigend sortiert. Die Begriffe stammen aus einer
+festen Liste ([`data/labels/labels.txt`](data/labels/labels.txt)) und enthalten
+nichts zu persönlichen Merkmalen von Personen. Es sind Schätzungen und können
+falsch sein; OpenAI rät in der Modellkarte vom produktiven Einsatz ab.
+
+Das Modell ist rund 89 MB groß und gehört nicht zum Programm. Das Skript
+[`tools/fetch-tag-model.sh`](tools/fetch-tag-model.sh) lädt es von einer festen
+Quelle über HTTPS, prüft die Prüfsumme und legt es erst dann an seinen Platz:
+
+```sh
+# nach target/release (Vorgabe)
+tools/fetch-tag-model.sh
+
+# oder in einen anderen Ordner
+tools/fetch-tag-model.sh /pfad/zum/ordner
+```
+
+Ohne Modell läuft alles andere weiter; das Programm gibt je Lauf einen Hinweis
+aus und nennt das Skript.
+
+## Duplikate
+
+Verglichen werden nur die Fotos eines Laufs, mit `--recursive` auch über
+Unterordner hinweg; frühere Läufe zählen nicht. Das JSON nennt die Treffer als
+`identical` (bytegleich) oder `similar` (fast gleich, etwa verkleinert, in
+anderem Format oder nur per EXIF gedreht). Gelöscht, verschoben oder
+übersprungen wird nichts.
+
+Wer nur ein Foto neu verarbeitet, verliert in dessen JSON die Hinweise auf
+Duplikate. Die Treffer nennen Pfade relativ zum übergebenen Ordner: Wer `web`
+veröffentlicht, veröffentlicht diese Ordner- und Dateinamen mit.
+
+## Wetter
+
+Mit `--weather` fragt das Programm das Wetter am Ort und zur Stunde der
+Aufnahme bei Open-Meteo ab: Temperatur, Wetterlage mit Emoji, Luftfeuchte und
+Niederschlag. Nötig sind eine Position, die Aufnahmezeit aus EXIF oder XMP und
+eine bekannte Zeitzone; ohne letztere hilft nur `--timezone`. Der Zeitraum
+reicht vom 1. Januar 1940 bis zum Vortag. Die Werte sind für ein Gebiet von
+mehreren Kilometern berechnet, keine Messung am Ort.
+
+Der kostenlose Zugang ist nur für nicht kommerzielle Nutzung erlaubt; Webseiten
+mit Werbung oder Abonnements zählen als kommerziell. Erlaubt sind weniger als
+10 000 Anfragen am Tag. Das Programm fragt höchstens 2000-mal je Lauf an und
+zählt nicht über Läufe hinweg. Wer die Werte anzeigt, nennt „Weather data by
+Open-Meteo.com“ mit Link; die Daten stehen unter CC BY 4.0
+([Bedingungen](https://open-meteo.com/en/terms)).
 
 ## Exit-Codes
 
@@ -94,6 +152,15 @@ Die JSON-Datei nennt neben den Metadaten auch:
 - `redaction.status`: `applied` (etwas geschwärzt), `not_needed` (geprüft, nichts
   gefunden), `disabled` (`--no-redact`), `unavailable` (Erkennung gescheitert, für
   dieses Foto kein Thumbnail).
+- `tags`: höchstens fünf Schlagwörter zum Bildinhalt mit Wahrscheinlichkeit;
+  `tags.status` ist `found`, `none` (kein Begriff sicher genug) oder
+  `undetermined` (Modell fehlt oder Fehler).
+- `duplicates`: Treffer auf identische oder ähnliche Fotos desselben Laufs mit
+  Pfad relativ zum übergebenen Ordner; `duplicates.status` ist `found`, `none`
+  oder `undetermined`.
+- `weather`: Temperatur, Wetterlage, Emoji, Luftfeuchte und Niederschlag der
+  Aufnahmestunde; `weather.status` ist `found`, `undetermined` oder `disabled`
+  (ohne `--weather` oder mit `--offline`).
 
 ## Datenschutz und Netz
 
@@ -104,6 +171,9 @@ Die JSON-Datei nennt neben den Metadaten auch:
 - Die Erkennung von Gesichtern, Texten und Kennzeichen läuft vollständig auf dem
   eigenen Rechner; die Modelle sind in das Programm eingebettet. Sie braucht weder
   Netz noch zusätzliche Dateien.
+- Schlagwörter und Duplikatvergleich laufen vollständig auf dem eigenen Rechner;
+  die Schlagwörter brauchen dafür die Modelldatei aus dem Skript (siehe Abschnitt
+  „Schlagwörter“).
 - Kennzeichentexte und -positionen stehen nicht im JSON. Erkannte Texte aus dem Bild,
   etwa Namensschilder oder Straßenschilder, stehen im JSON.
 - Metadaten wie Bildbeschreibungen werden nicht nach Kennzeichen durchsucht.
@@ -111,16 +181,20 @@ Die JSON-Datei nennt neben den Metadaten auch:
   Ort höchstens 25 km entfernt, fragt das Programm den Onlinedienst Nominatim über
   HTTPS an: mit auf zwei Stellen gerundeten Koordinaten, ohne Dateinamen oder andere
   Metadaten und höchstens eine Anfrage pro Sekunde.
+- Nur mit `--weather` gehen auf zwei Stellen gerundete Position und Aufnahmetag
+  (in UTC) an Open-Meteo; der Dienst sieht auch die IP-Adresse und bewahrt
+  Protokolle bis zu 90 Tage auf.
 - `--offline` schaltet jeden Netzzugriff ab.
 
 ## Zeit und Speicher
 
-Messwerte auf einem Mac mit 18 Kernen; keine Zusage für andere Rechner oder Fotos:
+Messwerte auf einem Mac mit 18 Kernen, mit Schlagwörtern und ohne Netz; keine
+Zusage für andere Rechner oder Fotos:
 
-- 16 Fotos mit 12 Megapixeln: 9,2 Sekunden
-- 8 Fotos mit 48 Megapixeln: 10,5 Sekunden
-- einzelne Fotos: rund 2 Sekunden
-- Speicherspitze: 2,2 GB bei mehreren Fotos, 0,3 bis 0,7 GB bei einem einzelnen
+- 16 Fotos mit 12 Megapixeln: 9,7 Sekunden
+- 8 Fotos mit 48 Megapixeln: 11,8 Sekunden
+- einzelnes Foto mit 48 Megapixeln: 3,8 Sekunden
+- Speicherspitze: 2,4 GB bei mehreren Fotos, 0,9 GB bei diesem einzelnen Foto
 
 ## Datenquellen und Lizenz
 
@@ -129,6 +203,10 @@ Messwerte auf einem Mac mit 18 Kernen; keine Zusage für andere Rechner oder Fot
 - Online-Ortsnamen: Nominatim, © OpenStreetMap contributors (ODbL)
 - Eingebettete Modelle für die Erkennung: YuNet (MIT) und PP-OCRv5 mobile
   (Apache-2.0), siehe [`data/models/SOURCES.md`](data/models/SOURCES.md)
+- Schlagwörter: Begriffsvektoren, berechnet mit OpenAI CLIP ViT-B/32 (MIT); das
+  Modell selbst ist nicht enthalten, nur die Vektoren, siehe
+  [`data/labels/SOURCES.md`](data/labels/SOURCES.md)
+- Online-Wetter: Open-Meteo (CC BY 4.0), nur mit `--weather`
 - Das Programm steht unter der Apache-2.0-Lizenz, siehe [`LICENSE`](LICENSE).
 
 Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
@@ -139,11 +217,16 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 - [Tech Spec — Kern](docs/design/core-pipeline.md)
 - [PRD — Schwärzung](docs/prd/privacy-redaction.md)
 - [Tech Spec — Schwärzung](docs/design/privacy-redaction.md)
+- [PRD — Schlagwörter, Duplikate und Wetter](docs/prd/photo-insights.md)
+- [Tech Spec — Schlagwörter, Duplikate und Wetter](docs/design/photo-insights.md)
 - Architekturentscheidungen: [ADR 0001](docs/adr/0001-image-codecs.md),
   [ADR 0002](docs/adr/0002-offline-geodata.md),
   [ADR 0003](docs/adr/0003-geocoding-service.md),
   [ADR 0004](docs/adr/0004-core-dependencies.md),
   [ADR 0005](docs/adr/0005-time-zone-crate.md),
   [ADR 0006](docs/adr/0006-inference-runtime.md),
-  [ADR 0007](docs/adr/0007-detection-models.md)
+  [ADR 0007](docs/adr/0007-detection-models.md),
+  [ADR 0008](docs/adr/0008-tagging-model.md),
+  [ADR 0009](docs/adr/0009-weather-service.md),
+  [ADR 0010](docs/adr/0010-sha256-crate.md)
 - [AGENTS.md](AGENTS.md)

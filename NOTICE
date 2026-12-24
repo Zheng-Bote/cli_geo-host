@@ -12,6 +12,11 @@ Third-party data embedded in the program:
 - Unicode CLDR 49.1 (https://cldr.unicode.org/), data/countries.tsv, Copyright (c) 1991-2026
   Unicode, Inc., licensed under the Unicode License v3
   (https://www.unicode.org/license.txt). Region names and groupings were extracted.
+- Tag term vectors (data/labels/): 278 English terms with their text vectors,
+  computed with OpenAI CLIP ViT-B/32, Copyright (c) 2021 OpenAI, MIT License
+  (data/labels/LICENSE-CLIP). The model itself is not part of the delivery;
+  tools/fetch-tag-model.sh downloads it separately (Xenova/clip-vit-base-patch32,
+  ONNX conversion). The model card advises against production use of the model.
 
 Third-party models embedded in the program (data/models/SOURCES.md):
 - YuNet face detection model (face_detection_yunet_2023mar.onnx) from the OpenCV Zoo
@@ -24,6 +29,9 @@ Third-party models embedded in the program (data/models/SOURCES.md):
 Online service:
 - Place names may come from Nominatim, (c) OpenStreetMap contributors, licensed under the ODbL
   (https://www.openstreetmap.org/copyright).
+- Weather may come from Open-Meteo (https://open-meteo.com/), licensed under
+  CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); only requested
+  with --weather.
 
 Test data (not part of the delivery):
 - Apollo 11 crew photo, NASA, public domain (tests/fixtures/photos/SOURCES.md), and images derived

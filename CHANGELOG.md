@@ -15,8 +15,8 @@
   Blöcken, ein Kennzeichen aus höchstens 2. Scheitert die Erkennung an einem Foto,
   entsteht für dieses Foto kein Thumbnail; eine Meldung nennt Foto und Grund, die
   Zusammenfassung nennt die Zahl, der Exit-Code ändert sich nicht.
-- Liest Texte im Bild und schreibt sie bereinigt ins JSON, unsichere Lesungen nicht; Texte, die als Kennzeichen
-  gelten, fehlen dort.
+- Liest Texte im Bild und schreibt sie bereinigt ins JSON, unsichere Lesungen nicht;
+  Texte, die als Kennzeichen gelten, fehlen dort.
 - Nennt im JSON die Anzahl der Gesichter und der Kennzeichen, ohne Positionen und
   ohne Kennzeichentexte.
 - Erkennt die Formate JPEG, PNG, TIFF, BMP, WebP, HEIC/HEIF und AVIF am Inhalt, nicht
@@ -28,8 +28,20 @@
   schaltet jeden Netzzugriff ab.
 - Ergänzt zu jedem Ländercode Flaggen-Emoji, Ländername, Kontinent und Weltregion aus
   Unicode CLDR.
+- Erzeugt höchstens fünf englische Schlagwörter zum Bildinhalt mit
+  Wahrscheinlichkeit aus einer festen Liste ohne Begriffe zu persönlichen
+  Merkmalen; das Modell (89 MB) lädt `tools/fetch-tag-model.sh` als eigene Datei
+  und ist nicht Teil des Programms.
+- Findet identische und sehr ähnliche Fotos unter den Fotos eines Laufs, mit
+  `--recursive` auch über Unterordner hinweg, und nennt sie im JSON mit Pfad
+  relativ zum übergebenen Ordner; gelöscht, verschoben oder übersprungen wird
+  nichts.
 - Ermittelt die Aufnahmezeit aus EXIF, XMP, Dateinamen oder Änderungszeit der Datei,
   nennt die Quelle und setzt die Zeitzone nur, wenn sie bekannt ist.
+- Fragt mit `--weather` das Wetter zur Aufnahme bei Open-Meteo ab: Temperatur,
+  Wetterlage mit Emoji, Luftfeuchte und Niederschlag der Stunde der Aufnahme;
+  `--offline` hat Vorrang, der kostenlose Zugang ist nur für nicht kommerzielle
+  Nutzung erlaubt.
 - Verarbeitet mit `--recursive` auch Unterordner; jeder Unterordner bekommt ein
   eigenes `web`.
 - Lässt ein defektes oder zu großes Foto den Lauf nicht abbrechen; am Ende steht eine
@@ -40,8 +52,13 @@
 ### Bekannte Grenzen
 
 - Die Erkennung findet nicht alles: übersehen werden können sehr kleine, stark
-  verdeckte, von der Seite gezeigte oder abgewandte Gesichter, unscharfe oder sehr kleine Kennzeichen
-  sowie Kennzeichen nur aus Buchstaben oder Ziffern. Bilder vor dem Veröffentlichen
-  ansehen.
+  verdeckte, von der Seite gezeigte oder abgewandte Gesichter, unscharfe oder
+  sehr kleine Kennzeichen sowie Kennzeichen nur aus Buchstaben oder Ziffern.
+  Bilder vor dem Veröffentlichen ansehen.
+- Schlagwörter sind Schätzungen und können falsch sein; OpenAI rät in der
+  Modellkarte vom produktiven Einsatz des Modells ab.
+- Das Wetter ist nur mit bekannter Zeitzone bestimmbar (sonst `--timezone`); der
+  kostenlose Zugang von Open-Meteo ist nur für nicht kommerzielle Nutzung
+  erlaubt.
 - IPTC und XMP werden nur aus JPEG gelesen; bei den anderen Formaten fehlen diese
   Angaben.
