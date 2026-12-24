@@ -6,6 +6,7 @@ touches:
   - Cargo.toml
   - Cargo.lock
   - clippy.toml
+  - osv-scanner.toml
   - src/**
   - tests/**
   - data/**

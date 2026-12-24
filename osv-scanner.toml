@@ -1,0 +1,6 @@
+# Exceptions need the approval of the maintainer. Each one names its reason and expires.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+ignoreUntil = 2027-06-30
+reason = "paste is unmaintained, not vulnerable. It is a build-time macro of rav1e (via ravif, ADR 0001) and cannot be replaced here."
