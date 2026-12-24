@@ -5,6 +5,7 @@ archive-after:
 touches:
   - Cargo.toml
   - Cargo.lock
+  - deny.toml
   - src/**
   - tests/**
   - data/**
