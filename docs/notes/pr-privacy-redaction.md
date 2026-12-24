@@ -1,6 +1,6 @@
 # feat: Gesichter und Kennzeichen in Thumbnails schwärzen
 
-Closes #<Issue-Nummer>
+Closes #5
 
 ## Inhalt
 
