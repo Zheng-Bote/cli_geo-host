@@ -7,9 +7,18 @@
 - Verarbeitet ein einzelnes Foto oder einen ganzen Ordner und schreibt je Foto eine
   vollständige JSON-Datei in den Unterordner `web` neben die Originale; die Originale
   bleiben unverändert.
-- Erzeugt mit `--no-redact` Thumbnails als AVIF oder JPEG in mehreren Größen (Vorgabe:
-  128, 512 und 1024 Pixel an der längsten Seite), aufrecht gedreht, ohne Metadaten und
-  bei vorhandenem ICC-Profil nach sRGB umgerechnet.
+- Erzeugt Thumbnails als AVIF oder JPEG in mehreren Größen (Vorgabe: 128, 512 und
+  1024 Pixel an der längsten Seite), aufrecht gedreht, ohne Metadaten und bei
+  vorhandenem ICC-Profil nach sRGB umgerechnet; mit `--no-redact` ohne Schwärzung.
+- Schwärzt erkannte Gesichter und Kennzeichen in den Thumbnails grob verpixelt, jede
+  Fläche samt Rand; ein Gesicht besteht an der kürzeren Seite aus höchstens 6
+  Blöcken, ein Kennzeichen aus höchstens 2. Scheitert die Erkennung an einem Foto,
+  entsteht für dieses Foto kein Thumbnail; eine Meldung nennt Foto und Grund, die
+  Zusammenfassung nennt die Zahl, der Exit-Code ändert sich nicht.
+- Liest Texte im Bild und schreibt sie bereinigt ins JSON; Texte, die als Kennzeichen
+  gelten, fehlen dort.
+- Nennt im JSON die Anzahl der Gesichter und der Kennzeichen, ohne Positionen und
+  ohne Kennzeichentexte.
 - Erkennt die Formate JPEG, PNG, TIFF, BMP, WebP, HEIC/HEIF und AVIF am Inhalt, nicht
   an der Dateiendung.
 - Liest Metadaten aus EXIF, bei JPEG zusätzlich aus IPTC und XMP, und übernimmt keine
@@ -30,8 +39,9 @@
 
 ### Bekannte Grenzen
 
-- Die Schwärzung von Gesichtern und Kennzeichen gibt es noch nicht: Ohne `--no-redact`
-  entstehen nur JSON-Dateien; mit `--no-redact` sind Gesichter und Kennzeichen in den
-  Thumbnails sichtbar.
+- Die Erkennung findet nicht alles: übersehen werden können sehr kleine, stark
+  verdeckte oder ganz abgewandte Gesichter, unscharfe oder sehr kleine Kennzeichen
+  sowie Kennzeichen nur aus Buchstaben oder Ziffern. Bilder vor dem Veröffentlichen
+  ansehen.
 - IPTC und XMP werden nur aus JPEG gelesen; bei den anderen Formaten fehlen diese
   Angaben.
