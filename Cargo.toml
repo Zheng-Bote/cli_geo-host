@@ -38,6 +38,9 @@ kamadak-exif = "0.6"
 quick-xml = "0.43"
 # Embedded time zones only, so that every computer gives the same result (ADR 0005).
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+# Pure Rust runtime for the embedded models (ADR 0006).
+rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.28"
 tempfile = "3"
 anyhow = "1"
 thiserror = "2"

@@ -13,6 +13,14 @@ Third-party data embedded in the program:
   Unicode, Inc., licensed under the Unicode License v3
   (https://www.unicode.org/license.txt). Region names and groupings were extracted.
 
+Third-party models embedded in the program (data/models/SOURCES.md):
+- YuNet face detection model (face_detection_yunet_2023mar.onnx) from the OpenCV Zoo
+  (https://github.com/opencv/opencv_zoo), Copyright (c) 2020 Shiqi Yu, MIT License
+  (data/models/LICENSE-YuNet).
+- PaddleOCR PP-OCRv5 mobile text detection and Latin recognition models, Copyright PaddlePaddle
+  Authors (https://github.com/PaddlePaddle/PaddleOCR), Apache License 2.0
+  (data/models/LICENSE-PP-OCRv5).
+
 Online service:
 - Place names may come from Nominatim, (c) OpenStreetMap contributors, licensed under the ODbL
   (https://www.openstreetmap.org/copyright).
@@ -20,3 +28,10 @@ Online service:
 Test data (not part of the delivery):
 - Apollo 11 crew photo, NASA, public domain (tests/fixtures/photos/SOURCES.md), and images derived
   from it (tests/fixtures/formats/SOURCES.md).
+- Expedition 64 crew photo, NASA/Cindy Bush, public domain; sign "Straß", Bruno413, CC0 1.0; and
+  drawn text, CC0 1.0 (tests/fixtures/photos/SOURCES.md).
+- Photos with licence plates from Wikimedia Commons, unchanged thumbnails
+  (tests/fixtures/photos/SOURCES.md): "2021 Liechtenstein police car FL 9 (new colours)" by
+  Walser.FL, CC BY-SA 4.0; "Car from Sankt Gallen" by Saviour1981, CC BY-SA 3.0; "Car of German
+  embassy in Georgia" by Vladimer Shioshvili, CC BY-SA 3.0; "Official car, 14. ADAC Stormarn
+  Retro, Zarpen (TR257130)" by Matti Blume, CC BY-SA 4.0.
