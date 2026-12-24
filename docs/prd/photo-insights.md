@@ -106,7 +106,7 @@ Drei Stufen kommen an ihren festen Platz in der Reihenfolge des Kerns.
 ### Wetter
 
 - **AC-11** Mit `--weather`, Position und Aufnahmezeit nennt das JSON Temperatur, Wetterlage, Emoji, Luftfeuchte und Niederschlag der Stunde der Aufnahme sowie die Quelle.
-- **AC-12** Ohne Position, ohne Aufnahmezeit aus dem Foto oder ohne Daten beim Dienst ist das Wetter „nicht bestimmbar“. Es gibt keinen geschätzten Wert.
+- **AC-12** Ohne Position, ohne Aufnahmezeit aus dem Foto, ohne bekannte Zeitzone oder ohne Daten beim Dienst ist das Wetter „nicht bestimmbar“. Es gibt keinen geschätzten Wert.
 - **AC-13** Eine Anfrage enthält nur die gerundete Position, das Datum und die gewünschten Messgrößen.
 - **AC-14** Ohne `--weather` oder mit `--offline` findet keine Wetteranfrage statt. Das JSON nennt die Abfrage dann als abgeschaltet, unterscheidbar von „nicht bestimmbar“.
 - **AC-15** Fotos vom selben gerundeten Ort und Tag lösen je Lauf höchstens eine Anfrage aus. Die Anfragegrenzen des Diensts werden auch bei großen Ordnern eingehalten.
@@ -123,7 +123,8 @@ Drei Stufen kommen an ihren festen Platz in der Reihenfolge des Kerns.
 
 - Schlagwörter sind Schätzungen und können falsch sein. OpenAI rät in der Modellkarte vom produktiven Einsatz des Modells ab; README und `NOTICE` nennen das.
 - Wer nur ein Foto eines Ordners neu verarbeitet, verliert in dessen JSON die Hinweise auf Duplikate.
-- Das Wetter ist ein berechneter Wert für ein Gebiet von mehreren Kilometern, keine Messung am Ort. Für die letzten Tage kann er fehlen.
+- Das Wetter ist ein berechneter Wert für ein Gebiet von mehreren Kilometern, keine Messung am Ort. Für den laufenden Tag gibt es keinen.
+- Viele ältere Kameras speichern keine Zeitzone. Ihre Fotos bekommen nur mit `--timezone` ein Wetter.
 - Der kostenlose Zugang von Open-Meteo ist nur für nicht kommerzielle Zwecke erlaubt, höchstens 10 000 Anfragen am Tag. Schon Webseiten mit Werbung zählen als kommerziell. Die Daten stehen unter CC BY 4.0 und brauchen eine Quellenangabe ([Bedingungen](https://open-meteo.com/en/terms), Stand 2026-12-24).
 
 ## Abweichungen vom Quellprojekt
