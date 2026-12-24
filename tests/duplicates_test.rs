@@ -573,3 +573,62 @@ fn single_and_failed_photos() -> Result<()> {
     assert_undetermined_with_warning(&value)?;
     Ok(())
 }
+
+// photo-insights AC-9: a replaced JSON file or `web` folder is left alone
+#[cfg(unix)]
+#[test]
+fn replaced_outputs_are_not_changed() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let photo = encode_png(&pattern(1, true))?;
+    fs::write(root.join("a.png"), &photo)?;
+    fs::write(root.join("b.png"), &photo)?;
+    fs::create_dir(root.join("sub"))?;
+    fs::write(root.join("sub/c.png"), &photo)?;
+    let outside = tempdir()?;
+    let moved = outside.path().join("moved");
+
+    let mut failure: Option<String> = None;
+    let mut settings = settings();
+    settings.recursive = true;
+    let report = run_with(
+        root,
+        &settings,
+        &mut |outcome: &PhotoOutcome| {
+            let replaced = if outcome.path.ends_with("a.png") {
+                let path = root.join("web/a.png.json");
+                fs::read_to_string(&path)
+                    .and_then(|text| fs::write(&path, text.replace("a.png", "x.png")))
+            } else if outcome.path.ends_with("c.png") {
+                let web = root.join("sub/web");
+                fs::rename(&web, &moved).and_then(|()| std::os::unix::fs::symlink(&moved, &web))
+            } else {
+                Ok(())
+            };
+            if let Err(error) = replaced {
+                failure = Some(error.to_string());
+            }
+        },
+        &Services {
+            text: &NO_TEXT,
+            faces: &NO_FACES,
+            tagger: &NO_TAGS,
+            weather: None,
+        },
+    )?;
+    assert_eq!(failure, None);
+    assert_eq!(report.processed, 3);
+    assert_eq!(report.notices.len(), 1);
+    assert!(
+        report.notices[0].contains("2 photos"),
+        "{:?}",
+        report.notices
+    );
+    assert_undetermined_with_warning(&read_json(&root.join("web/a.png.json"))?)?;
+    assert_undetermined_with_warning(&read_json(&moved.join("c.png.json"))?)?;
+    assert_eq!(
+        read_json(&root.join("web/b.png.json"))?["duplicates"]["status"],
+        "found"
+    );
+    Ok(())
+}

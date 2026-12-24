@@ -18,6 +18,9 @@ pub const MODEL_NAME: &str = crate::model::TAG_MODEL_NAME;
 pub const IMAGE_SIZE: u32 = 224;
 pub const EMBEDDING_DIM: usize = 512;
 pub const LOGIT_SCALE: f32 = 100.0;
+/// Longer images are cut to this multiple of their shorter side before scaling. The model sees only
+/// the central square; without the cut a very narrow image would need gigabytes when enlarged.
+const MAX_ASPECT: u32 = 4;
 const MEAN: [f32; 3] = [0.48145466, 0.4578275, 0.40821073];
 const STD: [f32; 3] = [0.268_629_54, 0.261_302_6, 0.275_777_1];
 
@@ -117,6 +120,18 @@ pub fn parse_labels() -> Result<Labels, VisionError> {
     Labels::parse(LABELS)
 }
 
+/// Central part of the image that is scaled for the model: `(x, y, width, height)`.
+fn central_window(width: u32, height: u32) -> (u32, u32, u32, u32) {
+    let limit = width.min(height).saturating_mul(MAX_ASPECT);
+    let (window_width, window_height) = (width.min(limit), height.min(limit));
+    (
+        (width - window_width) / 2,
+        (height - window_height) / 2,
+        window_width,
+        window_height,
+    )
+}
+
 /// CLIP ViT-B/32 image encoder with the embedded label vectors.
 pub struct ClipTagger {
     model: Model,
@@ -152,14 +167,14 @@ impl ClipTagger {
 
     /// The L2-normalised image embedding, using a borrowed view without copying the full image.
     fn embed(&self, image: &ImageData) -> Result<Vec<f32>, VisionError> {
-        let (width, height) = (image.width(), image.height());
+        let (x, y, width, height) = central_window(image.width(), image.height());
         if width == 0 || height == 0 {
             return Err(VisionError::EmptyImage);
         }
         let scale = IMAGE_SIZE as f32 / width.min(height) as f32;
         let new_width = ((width as f32 * scale).round() as u32).max(IMAGE_SIZE);
         let new_height = ((height as f32 * scale).round() as u32).max(IMAGE_SIZE);
-        let view = CropView::new(image, 0, 0, width, height)
+        let view = CropView::new(image, x, y, width, height)
             .ok_or_else(|| VisionError::Inference("invalid CLIP image view".to_owned()))?;
         let resized = image::imageops::resize(&view, new_width, new_height, FilterType::CatmullRom);
         let offset_x = (new_width - IMAGE_SIZE) / 2;
@@ -251,5 +266,19 @@ impl Tagger for ClipTagger {
             });
         }
         Ok(tags)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // photo-insights AC-18: very narrow images do not need more memory than others
+    #[test]
+    fn narrow_images_are_cut_around_the_centre() {
+        assert_eq!(central_window(4000, 3000), (0, 0, 4000, 3000));
+        assert_eq!(central_window(4000, 1000), (0, 0, 4000, 1000));
+        assert_eq!(central_window(200_000, 10), (99_980, 0, 40, 10));
+        assert_eq!(central_window(1, 65_536), (0, 32_766, 1, 4));
     }
 }

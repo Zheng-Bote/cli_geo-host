@@ -104,15 +104,19 @@ impl OpenMeteo {
     }
 }
 
-fn system_today() -> Date {
+/// Whether the archive covers `day` (`YYYY-MM-DD`): from 1940 to the day before `today`, in UTC.
+pub(crate) fn is_archived_day(day: &str, today: Date) -> bool {
+    day >= FIRST_DAY && day < today.to_string().as_str()
+}
+
+pub(crate) fn system_today() -> Date {
     Offset::UTC.to_datetime(Timestamp::now()).date()
 }
 
 impl WeatherService for OpenMeteo {
     fn at(&self, at: QueryCoord, hour: UtcHour) -> Result<Option<Weather>, WeatherError> {
         let day = hour.day().to_owned();
-        let today = (self.today)().to_string();
-        if day.as_str() < FIRST_DAY || day.as_str() >= today.as_str() {
+        if !is_archived_day(&day, (self.today)()) {
             return Err(WeatherError::OutOfRange);
         }
         let request_hour = hour.request_hour();

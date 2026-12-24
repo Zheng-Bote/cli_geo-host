@@ -1061,3 +1061,41 @@ fn bad_answers_only_warn() -> Result<()> {
     }
     Ok(())
 }
+
+// photo-insights AC-15: distance and stop also hold when many threads ask at once
+#[test]
+fn limits_hold_for_many_threads() -> Result<()> {
+    let today = date(2026, 5, 3)?;
+    let at = hour("2026-05-02T12:00:00Z")?;
+    let ask_all = |client: &OpenMeteo| {
+        std::thread::scope(|scope| {
+            for thread in 0..8 {
+                let at = &at;
+                scope.spawn(move || {
+                    for step in 0..5 {
+                        if let Ok(coord) = QueryCoord::new(f64::from(thread), f64::from(step)) {
+                            let _ = client.at(coord, at.clone());
+                        }
+                    }
+                });
+            }
+        });
+    };
+
+    let (client, shared) = open_meteo_with(
+        Vec::new(),
+        |url| Reply::Body(valid_body_for_day(&url_day(url))),
+        today,
+    );
+    ask_all(&client);
+    let calls = lock(&shared).calls.clone();
+    assert_eq!(calls.len(), 40);
+    for pair in calls.windows(2) {
+        assert!(pair[1].1 >= pair[0].1 + MIN_REQUEST_INTERVAL);
+    }
+
+    let (blocked, shared) = open_meteo_with(Vec::new(), |_| Reply::Status(429), today);
+    ask_all(&blocked);
+    assert_eq!(lock(&shared).calls.len(), 1);
+    Ok(())
+}

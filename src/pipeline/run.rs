@@ -7,7 +7,8 @@ use super::order::STAGE_ORDER;
 use super::output::{self, OutputError, WebState};
 use super::tag_model;
 use super::weather::{
-    parse_humidity, parse_precipitation, parse_temperature, parse_wmo_code, OpenMeteo,
+    is_archived_day, parse_humidity, parse_precipitation, parse_temperature, parse_wmo_code,
+    system_today, OpenMeteo,
 };
 use crate::model::{
     Document, Fingerprint, ModelError, PlaceRecord, RecordError, Settings, StageId, WeatherRecord,
@@ -510,7 +511,7 @@ fn patch_photo(photo: &Path, matches: &duplicates::Matches) -> Result<(), String
         .ok_or_else(|| "file name is not valid UTF-8".to_owned())?;
     let json_name = names::json_file_name(name).map_err(|error| error.to_string())?;
     let web = names::output_dir(photo);
-    duplicates::apply_matches(&web, &json_name, matches)
+    duplicates::apply_matches(&web, name, &json_name, matches)
 }
 
 fn process_photo(
@@ -761,6 +762,9 @@ fn parse_previous_weather(value: &serde_json::Value) -> Option<WeatherRecord> {
         return None;
     }
     let hour = object.get("hour").and_then(serde_json::Value::as_str)?;
+    if !is_archived_day(hour.get(..10)?, system_today()) {
+        return None;
+    }
     // The record does not name day or night, but a clear night is the only one with a moon.
     let is_night = object.get("emoji").and_then(serde_json::Value::as_str) == Some(NIGHT_EMOJI);
     let weather = Weather {
@@ -832,6 +836,23 @@ mod tests {
         }
         assert!(!is_rounded_from(48.14, 48.1349));
         assert!(!is_rounded_from(48.1, 48.1349));
+    }
+
+    // photo-insights AC-15: only weather of a day the service covers is reused
+    #[test]
+    fn earlier_weather_outside_the_archive_is_not_reused() {
+        let reused = |day: &str| {
+            parse_previous_weather(&serde_json::json!({
+                "status": "found",
+                "source": WEATHER_SOURCE,
+                "hour": format!("{day}T12:00:00Z"),
+                "temperature_c": 20.0,
+            }))
+            .is_some()
+        };
+        assert!(reused("2010-08-01"));
+        assert!(!reused("1939-12-31"));
+        assert!(!reused(&system_today().to_string()));
     }
 
     #[test]

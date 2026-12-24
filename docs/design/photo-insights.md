@@ -159,7 +159,7 @@ Pfade ohne gültiges UTF-8 kann es unter den Treffern nicht geben: Unterordner m
 ## Speicher und Zeit
 
 - Das Modell belegt rund 0,1 GB, einmal je Lauf. Die Umsetzung misst den Spitzenverbrauch erneut mit Fotos von 12 und 48 Megapixeln.
-- Fingerabdrücke belegen je Foto unter 1 KB. Der Vergleich prüft jedes Paar; bei 10 000 Fotos sind das 50 Millionen Vergleiche von 64-Bit-Zahlen, also deutlich unter einer Sekunde.
+- Fingerabdrücke belegen je Foto unter 1 KB. Der Vergleich prüft jedes Paar; bei 10 000 Fotos sind das rund 100 Millionen Vergleiche von 64-Bit-Zahlen, also deutlich unter einer Sekunde.
 
 ## Umsetzung der Akzeptanzkriterien
 

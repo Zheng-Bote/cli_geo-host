@@ -2,7 +2,7 @@
 
 use crate::model::{
     DuplicateItem, DuplicateKind, DuplicatesRecord, Fingerprint, PhotoRecord, StageId, Status,
-    Warning,
+    Warning, SCHEMA_VERSION,
 };
 use crate::pipeline::output::{self, OutputError};
 use std::fs::{self, File};
@@ -115,6 +115,8 @@ enum DuplicatesError {
     NotRegular(PathBuf),
     #[error("file is larger than {limit} bytes: {}", path.display())]
     TooLarge { path: PathBuf, limit: u64 },
+    #[error("file does not describe this photo: {}", .0.display())]
+    OtherPhoto(PathBuf),
     #[error("cannot parse JSON: {0}")]
     Parse(String),
     #[error("cannot serialize JSON: {0}")]
@@ -124,11 +126,23 @@ enum DuplicatesError {
 }
 
 /// Reads the JSON of one photo, replaces `duplicates`, updates the warning and writes atomically.
-pub(crate) fn apply_matches(web: &Path, json_name: &str, matches: &Matches) -> Result<(), String> {
-    write_matches(web, json_name, matches).map_err(|error| error.to_string())
+pub(crate) fn apply_matches(
+    web: &Path,
+    photo_name: &str,
+    json_name: &str,
+    matches: &Matches,
+) -> Result<(), String> {
+    write_matches(web, photo_name, json_name, matches).map_err(|error| error.to_string())
 }
 
-fn write_matches(web: &Path, json_name: &str, matches: &Matches) -> Result<(), DuplicatesError> {
+fn write_matches(
+    web: &Path,
+    photo_name: &str,
+    json_name: &str,
+    matches: &Matches,
+) -> Result<(), DuplicatesError> {
+    // The folder may have been replaced since the photo was written.
+    output::check_web_dir(web)?;
     let path = web.join(json_name);
     let metadata = fs::symlink_metadata(&path).map_err(|source| DuplicatesError::Read {
         path: path.clone(),
@@ -162,6 +176,9 @@ fn write_matches(web: &Path, json_name: &str, matches: &Matches) -> Result<(), D
     }
     let mut record: PhotoRecord = serde_json::from_slice(&bytes)
         .map_err(|error| DuplicatesError::Parse(error.to_string()))?;
+    if record.schema_version != SCHEMA_VERSION || record.file.name != photo_name {
+        return Err(DuplicatesError::OtherPhoto(path));
+    }
     record.duplicates = DuplicatesRecord {
         status: if matches.items.is_empty() {
             Status::None
