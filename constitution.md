@@ -24,7 +24,7 @@ Diese Verfassung enthält die systemweiten, dauerhaften Regeln des Projekts. Fea
 2. Geschrieben wird nur in den Ordner `web` und in ein temporäres Verzeichnis, das am Ende des Laufs entfernt wird. Symbolische Links führen nicht aus diesen Ordnern hinaus.
 3. Der Ordner `web` gilt als veröffentlichbar. Er enthält keine ungeschwärzten Zwischenbilder, und die JSON-Dateien enthalten keine absoluten Pfade, keine Seriennummern, keine erkannten Kennzeichentexte und keine Koordinaten, die genauer sind als eingestellt. Das gilt auch für übernommene Rohdaten aus EXIF, IPTC und XMP.
 4. Die Schwärzung ist standardmäßig an. Ist sie verlangt und schlägt fehl, entsteht für dieses Foto kein Anzeigebild. Es gibt keinen Rückfall auf das Original.
-5. Netzzugriffe sind standardmäßig an und mit einer einzigen Option vollständig abschaltbar. Erlaubt sind nur per ADR festgelegte Dienste, nur über HTTPS und nur, wenn die eingebetteten Daten nicht ausreichen.
+5. Netzzugriffe sind standardmäßig an, sofern das ADR des Diensts sie nicht nur auf ausdrücklichen Wunsch erlaubt, und mit einer einzigen Option vollständig abschaltbar. Erlaubt sind nur per ADR festgelegte Dienste, nur über HTTPS und nur, wenn die eingebetteten Daten nicht ausreichen.
 6. An einen Dienst gehen nur Koordinaten in der nötigen, gerundeten Genauigkeit und die Aufnahmezeit, nie Bilder, Dateinamen oder andere Metadaten. Die Nutzungsregeln des Dienstes, insbesondere seine Anfragerate, gelten auch bei der Ordnerverarbeitung.
 7. Bilddateien, ihre Metadaten und Antworten aus dem Netz sind nicht vertrauenswürdig. Größe, Pixelzahl und Antwortlänge sind begrenzt; eine fehlerhafte Datei beendet nie das Programm.
 
