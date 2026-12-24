@@ -19,6 +19,7 @@ pub struct PhotoRecord {
     pub location: LocationRecord,
     pub country: CountryRecord,
     pub tags: TagsRecord,
+    pub duplicates: DuplicatesRecord,
     pub timeline: TimelineRecord,
     pub text: TextRecord,
     pub faces: CountRecord,
@@ -177,6 +178,35 @@ impl TagsRecord {
 pub struct TagItem {
     pub label: String,
     pub confidence: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicatesRecord {
+    pub status: Status,
+    pub items: Vec<DuplicateItem>,
+}
+
+impl DuplicatesRecord {
+    /// Duplicates section without items, for a given status.
+    pub fn empty(status: Status) -> Self {
+        Self {
+            status,
+            items: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicateItem {
+    pub file: String,
+    pub kind: DuplicateKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DuplicateKind {
+    Identical,
+    Similar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -5,8 +5,7 @@
 //! embedded from `data/labels/labels.bin`. The model produces no caption and no output embedding.
 
 use super::single_threaded;
-use super::tiles;
-use crate::model::ImageData;
+use crate::model::{CropView, ImageData};
 use crate::stages::ports::{Tag, Tagger, VisionError};
 use image::imageops::FilterType;
 use rten::{Model, NodeId, Value};
@@ -160,7 +159,7 @@ impl ClipTagger {
         let scale = IMAGE_SIZE as f32 / width.min(height) as f32;
         let new_width = ((width as f32 * scale).round() as u32).max(IMAGE_SIZE);
         let new_height = ((height as f32 * scale).round() as u32).max(IMAGE_SIZE);
-        let view = tiles::CropView::new(image, 0, 0, width, height)
+        let view = CropView::new(image, 0, 0, width, height)
             .ok_or_else(|| VisionError::Inference("invalid CLIP image view".to_owned()))?;
         let resized = image::imageops::resize(&view, new_width, new_height, FilterType::CatmullRom);
         let offset_x = (new_width - IMAGE_SIZE) / 2;

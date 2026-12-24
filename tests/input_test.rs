@@ -115,6 +115,19 @@ fn strip_processed_at(mut value: Value) -> Value {
     value
 }
 
+fn strip_single_folder_differences(mut value: Value) -> Value {
+    value = strip_processed_at(value);
+    if let Some(map) = value.as_object_mut() {
+        map.remove("duplicates");
+    }
+    if let Some(warnings) = value.get_mut("warnings").and_then(Value::as_array_mut) {
+        warnings.retain(|warning| {
+            !(warning["stage"] == "duplicate" && warning["code"] == "duplicates_not_compared")
+        });
+    }
+    value
+}
+
 // core-pipeline AC-3: single and folder runs agree and repeated runs differ at most in processed_at
 #[test]
 fn single_equals_folder_and_repeat() -> Result<()> {
@@ -171,8 +184,8 @@ fn single_equals_folder_and_repeat() -> Result<()> {
     );
     let folder_json = read_json(&folder_root.join("web/apollo11.png.json"))?;
     assert_eq!(
-        strip_processed_at(single_json),
-        strip_processed_at(folder_json.clone())
+        strip_single_folder_differences(single_json),
+        strip_single_folder_differences(folder_json.clone())
     );
 
     let repeat = run_cli(&[

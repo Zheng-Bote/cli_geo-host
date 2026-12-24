@@ -1,13 +1,13 @@
 use crate::model::StageId;
 
 /// Fixed pipeline order; no option can change it.
-pub const STAGE_ORDER: [StageId; 10] = [
+pub const STAGE_ORDER: [StageId; 11] = [
     StageId::Metadata,
     StageId::ImageConvert,
     StageId::ReverseGeo,
     StageId::CountryFlag,
     StageId::AiTagging,
-    // later: Duplicate
+    StageId::Duplicate,
     StageId::Timeline,
     // later: WeatherEnrich
     StageId::OcrText,

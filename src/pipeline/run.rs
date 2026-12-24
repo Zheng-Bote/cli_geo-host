@@ -1,14 +1,16 @@
-use super::discover::{self, DiscoverError};
+use super::discover::{self, DiscoverError, InputMode};
+use super::duplicates;
 use super::geocoder::{Geocoder, HttpTransport};
 use super::names::{self, NameError};
 use super::order::STAGE_ORDER;
 use super::output::{self, OutputError, WebState};
 use super::tag_model;
 use crate::model::{
-    Document, ModelError, PlaceRecord, RecordError, Settings, StageId, SCHEMA_VERSION,
+    Document, Fingerprint, ModelError, PlaceRecord, RecordError, Settings, StageId, SCHEMA_VERSION,
 };
 use crate::stages::ai_tagging::AiTagging;
 use crate::stages::countryflag::CountryFlag;
+use crate::stages::duplicate::Duplicate;
 use crate::stages::face_detection::FaceDetection;
 use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
 use crate::stages::metadata::Metadata;
@@ -77,6 +79,11 @@ pub struct PhotoOutcome {
     pub path: PathBuf,
     pub status: PhotoStatus,
     pub message: Option<String>,
+}
+
+struct FinishedPhoto {
+    outcome: PhotoOutcome,
+    fingerprint: Option<Fingerprint>,
 }
 
 /// Counts of a completed run.
@@ -289,7 +296,7 @@ where
         faces: &faces,
         tagger: &*tagger,
     };
-    let mut report = run_discovered(discovery, settings, on_photo, &services)?;
+    let mut report = run_discovered(input, discovery, settings, on_photo, &services)?;
     if let Some(notice) = notice {
         report.notices.push(notice);
     }
@@ -307,10 +314,11 @@ where
     F: FnMut(&PhotoOutcome),
 {
     let discovery = discover::discover(input, settings.recursive)?;
-    run_discovered(discovery, settings, on_photo, services)
+    run_discovered(input, discovery, settings, on_photo, services)
 }
 
 fn run_discovered<F>(
+    input: &Path,
     discovery: discover::Discovery,
     settings: &Settings,
     on_photo: &mut F,
@@ -319,6 +327,10 @@ fn run_discovered<F>(
 where
     F: FnMut(&PhotoOutcome),
 {
+    let root = match discovery.mode {
+        InputMode::Folder => input,
+        InputMode::Single => names::folder_of(input),
+    };
     let skipped = discovery.skipped;
     let photos = discovery.photos;
     let mut processed = 0usize;
@@ -387,32 +399,70 @@ where
                 let Some(path) = next else {
                     break;
                 };
-                let outcome = process_photo(&path, settings, budgets, places, slots, services);
-                if sender.send(outcome).is_err() {
+                let finished = process_photo(&path, settings, budgets, places, slots, services);
+                if sender.send(finished).is_err() {
                     break;
                 }
             });
         }
         drop(sender);
-        let mut outcomes = Vec::with_capacity(photo_count);
-        while let Ok(outcome) = receiver.recv() {
-            on_photo(&outcome);
-            outcomes.push(outcome);
+        let mut finished = Vec::with_capacity(photo_count);
+        while let Ok(photo) = receiver.recv() {
+            on_photo(&photo.outcome);
+            finished.push(photo);
         }
-        outcomes
+        finished
     });
 
     let mut without_thumbnails = 0usize;
-    for outcome in &outcomes {
-        match outcome.status {
+    let mut participants = Vec::new();
+    for finished in &outcomes {
+        match finished.outcome.status {
             PhotoStatus::Processed => {
                 processed += 1;
-                if outcome.message.is_some() {
+                if finished.outcome.message.is_some() {
                     without_thumbnails += 1;
                 }
             }
             PhotoStatus::Failed => failed += 1,
             PhotoStatus::Skipped => {}
+        }
+        let participant = if finished.outcome.status == PhotoStatus::Processed {
+            finished.fingerprint.as_ref().and_then(|fingerprint| {
+                duplicates::relative_path(root, &finished.outcome.path)
+                    .map(|relative| (finished.outcome.path.clone(), relative, *fingerprint))
+            })
+        } else {
+            None
+        };
+        if let Some(participant) = participant {
+            participants.push(participant);
+        }
+    }
+    let mut notices = Vec::new();
+    if participants.len() >= 2 {
+        participants.sort_by(|left, right| left.1.cmp(&right.1));
+        let entries: Vec<duplicates::Entry> = participants
+            .iter()
+            .map(|(_, relative, fingerprint)| duplicates::Entry {
+                path: relative.clone(),
+                fingerprint: *fingerprint,
+            })
+            .collect();
+        let matches = duplicates::find(&entries);
+        let mut failed_patches = 0usize;
+        let mut first_cause: Option<String> = None;
+        for ((photo, _, _), photo_matches) in participants.iter().zip(&matches) {
+            if let Err(cause) = patch_photo(photo, photo_matches) {
+                failed_patches += 1;
+                first_cause = first_cause.or(Some(cause));
+            }
+        }
+        if failed_patches > 0 {
+            let cause = first_cause.unwrap_or_else(|| "unknown error".to_owned());
+            notices.push(format!(
+                "duplicate results were not updated for {failed_patches} photos: {cause}"
+            ));
         }
     }
     Ok(RunReport {
@@ -420,8 +470,18 @@ where
         skipped,
         failed,
         without_thumbnails,
-        notices: Vec::new(),
+        notices,
     })
+}
+
+fn patch_photo(photo: &Path, matches: &duplicates::Matches) -> Result<(), String> {
+    let name = photo
+        .file_name()
+        .and_then(OsStr::to_str)
+        .ok_or_else(|| "file name is not valid UTF-8".to_owned())?;
+    let json_name = names::json_file_name(name).map_err(|error| error.to_string())?;
+    let web = names::output_dir(photo);
+    duplicates::apply_matches(&web, &json_name, matches)
 }
 
 fn process_photo(
@@ -431,34 +491,43 @@ fn process_photo(
     places: Option<&dyn PlaceService>,
     slots: &ModelSlots,
     services: &Services<'_>,
-) -> PhotoOutcome {
+) -> FinishedPhoto {
     let result = catch_unwind(AssertUnwindSafe(|| {
         process_photo_attempt(path, settings, budgets, places, slots, services)
     }));
     match result {
-        Ok(Ok(message)) => PhotoOutcome {
-            path: path.to_path_buf(),
-            status: PhotoStatus::Processed,
-            message,
+        Ok(Ok((message, fingerprint))) => FinishedPhoto {
+            outcome: PhotoOutcome {
+                path: path.to_path_buf(),
+                status: PhotoStatus::Processed,
+                message,
+            },
+            fingerprint,
         },
         Ok(Err(error)) => {
             cleanup_failed_outputs(path);
-            PhotoOutcome {
-                path: path.to_path_buf(),
-                status: PhotoStatus::Failed,
-                message: Some(format!("{}: {error}", path.display())),
+            FinishedPhoto {
+                outcome: PhotoOutcome {
+                    path: path.to_path_buf(),
+                    status: PhotoStatus::Failed,
+                    message: Some(format!("{}: {error}", path.display())),
+                },
+                fingerprint: None,
             }
         }
         Err(payload) => {
             cleanup_failed_outputs(path);
-            PhotoOutcome {
-                path: path.to_path_buf(),
-                status: PhotoStatus::Failed,
-                message: Some(format!(
-                    "{}: processing panicked: {}",
-                    path.display(),
-                    panic_message(payload)
-                )),
+            FinishedPhoto {
+                outcome: PhotoOutcome {
+                    path: path.to_path_buf(),
+                    status: PhotoStatus::Failed,
+                    message: Some(format!(
+                        "{}: processing panicked: {}",
+                        path.display(),
+                        panic_message(payload)
+                    )),
+                },
+                fingerprint: None,
             }
         }
     }
@@ -471,7 +540,7 @@ fn process_photo_attempt(
     places: Option<&dyn PlaceService>,
     slots: &ModelSlots,
     services: &Services<'_>,
-) -> Result<Option<String>, PhotoError> {
+) -> Result<(Option<String>, Option<Fingerprint>), PhotoError> {
     let target = photo_target(path, settings)?;
     output::check_web_dir(&target.web)?;
     let len = fs::metadata(path)
@@ -506,6 +575,7 @@ fn process_photo_attempt(
                 let _slot = slots.acquire();
                 AiTagging.run(&mut doc, &context)?;
             }
+            StageId::Duplicate => Duplicate.run(&mut doc, &context)?,
             StageId::Timeline => Timeline.run(&mut doc, &context)?,
             StageId::OcrText => {
                 let _slot = slots.acquire();
@@ -555,7 +625,8 @@ fn process_photo_attempt(
     }
     let json_name = names::json_file_name(&target.name)?;
     output::write_atomic(&target.web, &json_name, &json, false)?;
-    Ok(without_thumbnails)
+    let fingerprint = doc.fingerprint().copied();
+    Ok((without_thumbnails, fingerprint))
 }
 
 fn photo_target(path: &Path, settings: &Settings) -> Result<PhotoTarget, PhotoError> {

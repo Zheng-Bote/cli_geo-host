@@ -3,7 +3,7 @@
 
 use super::single_threaded;
 use super::tiles::{self, Tile};
-use crate::model::ImageData;
+use crate::model::{CropView, ImageData};
 use crate::stages::ports::{Region, TextReader, TextRegion, VisionError};
 use image::imageops::FilterType;
 use rten::{Model, Value};
@@ -137,7 +137,7 @@ impl PaddleOcrEngine {
 
     /// Text boxes in tile pixels, unsorted.
     fn detect(&self, image: &ImageData, tile: Tile) -> Result<Vec<Rect>, VisionError> {
-        let view = tiles::CropView::from_tile(image, tile)
+        let view = CropView::new(image, tile.x, tile.y, tile.width, tile.height)
             .ok_or_else(|| VisionError::Inference("invalid text detection tile".to_owned()))?;
         let (w, h) = (tile.width, tile.height);
         let ratio = DET_LONG_SIDE / w.max(h) as f32;
@@ -236,7 +236,7 @@ impl PaddleOcrEngine {
         let y1 = (rect.y1.ceil() as u32).clamp(y0 + 1, tile.height);
         let cw = x1 - x0;
         let ch = y1 - y0;
-        let crop = tiles::CropView::new(image, tile.x + x0, tile.y + y0, cw, ch)
+        let crop = CropView::new(image, tile.x + x0, tile.y + y0, cw, ch)
             .ok_or_else(|| VisionError::Inference("invalid text line crop".to_owned()))?;
         let line_width =
             ((REC_HEIGHT as f32 * cw as f32 / ch as f32).ceil() as u32).clamp(1, MAX_LINE_WIDTH);

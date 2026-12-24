@@ -2,6 +2,7 @@
 
 pub mod ai_tagging;
 pub mod countryflag;
+pub mod duplicate;
 pub mod face_detection;
 pub mod gazetteer;
 pub mod image_convert;

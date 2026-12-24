@@ -3,7 +3,7 @@
 
 use super::single_threaded;
 use super::tiles::{self, Tile};
-use crate::model::ImageData;
+use crate::model::{CropView, ImageData};
 use crate::stages::ports::{FaceFinder, Region, VisionError};
 use image::imageops::FilterType;
 use rten::{Model, NodeId, Value};
@@ -233,7 +233,7 @@ impl YuNetDetector {
         let mut detections = Vec::new();
         let mut order = 0usize;
         for tile in tiles::tiles(width, height, INPUT_SIZE as u32) {
-            let view = tiles::CropView::from_tile(image, tile)
+            let view = CropView::new(image, tile.x, tile.y, tile.width, tile.height)
                 .ok_or_else(|| VisionError::Inference("invalid detection tile".to_owned()))?;
             let scale = INPUT_SIZE as f32 / tile.width.max(tile.height) as f32;
             let new_w = ((tile.width as f32 * scale).round() as u32).clamp(1, INPUT_SIZE as u32);
