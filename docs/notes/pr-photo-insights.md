@@ -1,6 +1,6 @@
 # feat: Schlagwörter, Duplikate und Wetter
 
-Closes #<Issue-Nummer>
+Closes #9
 
 ## Inhalt
 
