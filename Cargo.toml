@@ -1,0 +1,47 @@
+[workspace]
+members = ["tools/geodata-import"]
+
+[package]
+name = "flagged_thumbs"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "Apache-2.0"
+description = "Reads photos and writes thumbnails and one JSON file per photo into a web folder"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[dependencies]
+# Codecs (ADR 0001); heic-rs and oxideav-avif are pinned to the tested versions.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "bmp", "webp"] }
+heic-rs = { version = "=0.2.0", default-features = false, features = ["std"] }
+oxideav-avif = { version = "=0.0.20", default-features = false, features = ["registry"] }
+ravif = { version = "0.13", default-features = false }
+moxcms = "0.8"
+# HTTPS client (ADR 0003): rustls and the certificate store of the system, no compression.
+# The feature `rustls` of ureq would select aws-lc; ADR 0003 allows only ring, so the provider is
+# passed with `TlsConfigBuilder::unversioned_rustls_crypto_provider`.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Everything else (ADR 0004).
+clap = { version = "4.6", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+kamadak-exif = "0.6"
+quick-xml = "0.43"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = "0.10"
+tempfile = "3"
+anyhow = "1"
+thiserror = "2"
+
+[profile.release]
+# catch_unwind per photo needs unwinding (ADR 0001).
+panic = "unwind"

@@ -1,0 +1,22 @@
+flagged_thumbs
+Copyright 2026 Zheng-Bote
+
+This product is licensed under the Apache License 2.0 (see LICENSE). Parts of the code are taken
+from the project wasm_geo-host (Apache-2.0).
+
+Third-party data embedded in the program:
+- GeoNames (https://www.geonames.org/), data/places.bin, built from the cities1000,
+  admin1CodesASCII, admin2Codes, countryInfo and alternateNamesV2 dumps of 2026-11-27, licensed
+  under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The data was converted into a
+  compact binary format; city sections (PPLX) were dropped and names were selected.
+- Unicode CLDR 49.1 (https://cldr.unicode.org/), data/countries.tsv, Copyright (c) 1991-2026
+  Unicode, Inc., licensed under the Unicode License v3
+  (https://www.unicode.org/license.txt). Region names and groupings were extracted.
+
+Online service:
+- Place names may come from Nominatim, (c) OpenStreetMap contributors, licensed under the ODbL
+  (https://www.openstreetmap.org/copyright).
+
+Test data (not part of the delivery):
+- Apollo 11 crew photo, NASA, public domain (tests/fixtures/photos/SOURCES.md), and images derived
+  from it (tests/fixtures/formats/SOURCES.md).

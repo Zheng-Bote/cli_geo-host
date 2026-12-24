@@ -1,0 +1,11 @@
+[package]
+name = "geodata-import"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Developer tool: builds data/places.bin and data/countries.tsv (ADR 0002)"
+publish = false
+
+[dev-dependencies]
+# Round-trip tests read the written file with the reader of the program.
+flagged_thumbs = { path = "../.." }
