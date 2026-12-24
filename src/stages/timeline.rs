@@ -1,10 +1,8 @@
 use super::ports::{Stage, StageContext, StageError};
 use crate::model::{Document, StageId, Status, TimePrecision, TimelineRecord};
-use chrono::{
-    DateTime, Datelike, FixedOffset, LocalResult, NaiveDate, NaiveTime, Offset, TimeZone, Utc,
-};
-use chrono_tz::Tz;
-use std::time::{SystemTime, UNIX_EPOCH};
+use jiff::civil::{Date, Time};
+use jiff::tz::{AmbiguousOffset, Offset, TimeZone, TimeZoneDatabase};
+use jiff::Timestamp;
 
 const UNKNOWN_TIMEZONE: &str = "unknown";
 const OFFSET_LIMIT_MINUTES: u32 = 14 * 60;
@@ -33,50 +31,32 @@ impl Stage for Timeline {
     }
 }
 
-enum ZoneKind {
-    Named(Tz),
-    Fixed(FixedOffset),
-}
-
 struct ConfiguredZone {
     label: String,
-    kind: ZoneKind,
+    zone: TimeZone,
 }
 
 struct ParsedXmp {
-    date: NaiveDate,
-    time: Option<NaiveTime>,
-    offset: Option<FixedOffset>,
+    date: Date,
+    time: Option<Time>,
+    offset: Option<Offset>,
 }
 
 enum NameTime {
-    Local {
-        date: NaiveDate,
-        time: Option<NaiveTime>,
-    },
-    Absolute(DateTime<Utc>),
+    Local { date: Date, time: Option<Time> },
+    Absolute(Timestamp),
 }
 
 fn parse_configured_zone(value: &str) -> Option<ConfiguredZone> {
-    if value == "UTC" {
-        return Some(ConfiguredZone {
-            label: value.to_owned(),
-            kind: ZoneKind::Named(Tz::UTC),
-        });
-    }
-    if let Ok(zone) = value.parse::<Tz>() {
-        return Some(ConfiguredZone {
-            label: value.to_owned(),
-            kind: ZoneKind::Named(zone),
-        });
-    }
-    if let Some(offset) = parse_offset(value, TIMEZONE_OFFSET_LIMIT_MINUTES) {
-        return Some(ConfiguredZone {
-            label: value.to_owned(),
-            kind: ZoneKind::Fixed(offset),
-        });
-    }
-    None
+    // Never the database of the system, so that every computer gives the same result.
+    let zone = TimeZoneDatabase::bundled()
+        .get(value)
+        .ok()
+        .or_else(|| parse_offset(value, TIMEZONE_OFFSET_LIMIT_MINUTES).map(TimeZone::fixed))?;
+    Some(ConfiguredZone {
+        label: value.to_owned(),
+        zone,
+    })
 }
 
 fn resolve(
@@ -133,7 +113,10 @@ fn resolve(
             }
         };
     }
-    if let Some(instant) = doc.modified_at().and_then(system_time_to_utc) {
+    if let Some(instant) = doc
+        .modified_at()
+        .and_then(|time| Timestamp::try_from(time).ok())
+    {
         return (
             resolve_absolute("file_modified", instant, configured),
             warnings,
@@ -164,82 +147,43 @@ fn resolve_exif_time(
 
 fn finish_local(
     source: &'static str,
-    date: NaiveDate,
-    time: Option<NaiveTime>,
-    own_offset: Option<FixedOffset>,
+    date: Date,
+    time: Option<Time>,
+    own_offset: Option<Offset>,
     configured: Option<&ConfiguredZone>,
     warnings: &mut Vec<(&'static str, &'static str)>,
 ) -> TimelineRecord {
-    let precision = if time.is_some() {
-        TimePrecision::Second
-    } else {
-        TimePrecision::Date
-    };
-    let taken_at = match time {
-        Some(time) => format_date_time(date, time),
-        None => date.format("%Y-%m-%d").to_string(),
-    };
     let Some(time) = time else {
-        return TimelineRecord {
-            status: Status::Found,
-            taken_at: Some(taken_at),
-            precision: Some(TimePrecision::Date),
-            utc_offset: None,
-            timezone: Some(UNKNOWN_TIMEZONE.to_owned()),
-            source: Some(source.to_owned()),
-        };
+        return unknown_local_record(source, date.to_string(), TimePrecision::Date);
     };
-    if let Some(offset) = own_offset {
-        return TimelineRecord {
-            status: Status::Found,
-            taken_at: Some(taken_at),
-            precision: Some(precision),
-            utc_offset: Some(format_offset(offset.local_minus_utc())),
-            timezone: None,
-            source: Some(source.to_owned()),
-        };
-    }
-    let Some(configured) = configured else {
-        return unknown_local_record(source, taken_at, precision);
-    };
-    let naive = date.and_time(time);
-    match &configured.kind {
-        ZoneKind::Named(zone) => match zone.from_local_datetime(&naive) {
-            LocalResult::Single(local) => TimelineRecord {
-                status: Status::Found,
-                taken_at: Some(taken_at),
-                precision: Some(precision),
-                utc_offset: Some(format_offset(local.offset().fix().local_minus_utc())),
-                timezone: Some(configured.label.clone()),
-                source: Some(source.to_owned()),
-            },
-            LocalResult::Ambiguous(first, second) => {
-                let local = if first <= second { first } else { second };
-                TimelineRecord {
-                    status: Status::Found,
-                    taken_at: Some(taken_at),
-                    precision: Some(precision),
-                    utc_offset: Some(format_offset(local.offset().fix().local_minus_utc())),
-                    timezone: Some(configured.label.clone()),
-                    source: Some(source.to_owned()),
+    let taken_at = format_date_time(date, time);
+    let (offset, timezone) = match (own_offset, configured) {
+        (Some(offset), _) => (offset, None),
+        (None, None) => return unknown_local_record(source, taken_at, TimePrecision::Second),
+        (None, Some(configured)) => {
+            let local = date.to_datetime(time);
+            let offset = match configured.zone.to_ambiguous_timestamp(local).offset() {
+                AmbiguousOffset::Unambiguous { offset } => offset,
+                // The clock shows this time twice; the earlier one counts.
+                AmbiguousOffset::Fold { before, .. } => before,
+                AmbiguousOffset::Gap { .. } => {
+                    warnings.push((
+                        "nonexistent_local_time",
+                        "local time does not exist in the configured timezone",
+                    ));
+                    return unknown_local_record(source, taken_at, TimePrecision::Second);
                 }
-            }
-            LocalResult::None => {
-                warnings.push((
-                    "nonexistent_local_time",
-                    "local time does not exist in the configured timezone",
-                ));
-                unknown_local_record(source, taken_at, precision)
-            }
-        },
-        ZoneKind::Fixed(offset) => TimelineRecord {
-            status: Status::Found,
-            taken_at: Some(taken_at),
-            precision: Some(precision),
-            utc_offset: Some(format_offset(offset.local_minus_utc())),
-            timezone: Some(configured.label.clone()),
-            source: Some(source.to_owned()),
-        },
+            };
+            (offset, Some(configured.label.clone()))
+        }
+    };
+    TimelineRecord {
+        status: Status::Found,
+        taken_at: Some(taken_at),
+        precision: Some(TimePrecision::Second),
+        utc_offset: Some(format_offset(offset.seconds())),
+        timezone,
+        source: Some(source.to_owned()),
     }
 }
 
@@ -260,48 +204,45 @@ fn unknown_local_record(
 
 fn resolve_absolute(
     source: &'static str,
-    instant: DateTime<Utc>,
+    instant: Timestamp,
     configured: Option<&ConfiguredZone>,
 ) -> TimelineRecord {
-    let (date, time, offset_seconds, timezone) = match configured {
-        Some(ConfiguredZone {
-            label,
-            kind: ZoneKind::Named(zone),
-        }) => {
-            let local = instant.with_timezone(zone);
-            (
-                local.date_naive(),
-                local.time(),
-                local.offset().fix().local_minus_utc(),
-                Some(label.clone()),
-            )
-        }
-        Some(ConfiguredZone {
-            label,
-            kind: ZoneKind::Fixed(offset),
-        }) => {
-            let local = instant.with_timezone(offset);
-            (
-                local.date_naive(),
-                local.time(),
-                local.offset().fix().local_minus_utc(),
-                Some(label.clone()),
-            )
-        }
-        None => (instant.date_naive(), instant.time(), 0, None),
-    };
+    let offset = configured.map_or(Offset::UTC, |configured| configured.zone.to_offset(instant));
+    let local = offset.to_datetime(instant);
     TimelineRecord {
         status: Status::Found,
-        taken_at: Some(format_date_time(date, time)),
+        taken_at: Some(format_date_time(local.date(), local.time())),
         precision: Some(TimePrecision::Second),
-        utc_offset: Some(format_offset(offset_seconds)),
-        timezone,
+        utc_offset: Some(format_offset(offset.seconds())),
+        timezone: configured.map(|configured| configured.label.clone()),
         source: Some(source.to_owned()),
     }
 }
 
-fn format_date_time(date: NaiveDate, time: NaiveTime) -> String {
-    format!("{}T{}", date.format("%Y-%m-%d"), time.format("%H:%M:%S"))
+fn format_date_time(date: Date, time: Time) -> String {
+    format!("{date}T{}", time.strftime("%H:%M:%S"))
+}
+
+fn new_date(year: u32, month: u32, day: u32) -> Option<Date> {
+    if year == 0 {
+        return None;
+    }
+    Date::new(
+        year.try_into().ok()?,
+        month.try_into().ok()?,
+        day.try_into().ok()?,
+    )
+    .ok()
+}
+
+fn new_time(hour: u32, minute: u32, second: u32) -> Option<Time> {
+    Time::new(
+        hour.try_into().ok()?,
+        minute.try_into().ok()?,
+        second.try_into().ok()?,
+        0,
+    )
+    .ok()
 }
 
 fn format_offset(seconds: i32) -> String {
@@ -327,7 +268,7 @@ fn parse_digits(bytes: &[u8], start: usize, len: usize) -> Option<u32> {
     Some(value)
 }
 
-fn parse_exif(value: &str) -> Option<(NaiveDate, NaiveTime)> {
+fn parse_exif(value: &str) -> Option<(Date, Time)> {
     if !value.is_ascii() {
         return None;
     }
@@ -349,15 +290,12 @@ fn parse_exif(value: &str) -> Option<(NaiveDate, NaiveTime)> {
     let hour = parse_digits(bytes, 11, 2)?;
     let minute = parse_digits(bytes, 14, 2)?;
     let second = parse_digits(bytes, 17, 2)?;
-    if year == 0 {
-        return None;
-    }
-    let date = NaiveDate::from_ymd_opt(i32::try_from(year).ok()?, month, day)?;
-    let time = NaiveTime::from_hms_opt(hour, minute, second)?;
+    let date = new_date(year, month, day)?;
+    let time = new_time(hour, minute, second)?;
     Some((date, time))
 }
 
-fn parse_offset(value: &str, limit_minutes: u32) -> Option<FixedOffset> {
+fn parse_offset(value: &str, limit_minutes: u32) -> Option<Offset> {
     if !value.is_ascii() {
         return None;
     }
@@ -380,7 +318,7 @@ fn parse_offset(value: &str, limit_minutes: u32) -> Option<FixedOffset> {
         return None;
     }
     let seconds = i32::try_from(total_minutes.checked_mul(60)?).ok()?;
-    FixedOffset::east_opt(sign * seconds)
+    Offset::from_seconds(sign * seconds).ok()
 }
 
 fn parse_xmp(value: &str) -> Option<ParsedXmp> {
@@ -397,10 +335,7 @@ fn parse_xmp(value: &str) -> Option<ParsedXmp> {
     let year = parse_digits(bytes, 0, 4)?;
     let month = parse_digits(bytes, 5, 2)?;
     let day = parse_digits(bytes, 8, 2)?;
-    if year == 0 {
-        return None;
-    }
-    let date = NaiveDate::from_ymd_opt(i32::try_from(year).ok()?, month, day)?;
+    let date = new_date(year, month, day)?;
     if bytes.len() == 10 {
         return Some(ParsedXmp {
             date,
@@ -435,11 +370,11 @@ fn parse_xmp(value: &str) -> Option<ParsedXmp> {
             }
         }
     }
-    let time = NaiveTime::from_hms_opt(hour, minute, second)?;
+    let time = new_time(hour, minute, second)?;
     let offset = if pos == bytes.len() {
         None
     } else if pos + 1 == bytes.len() && bytes.get(pos) == Some(&b'Z') {
-        Some(FixedOffset::east_opt(0)?)
+        Some(Offset::UTC)
     } else {
         let rest = value.get(pos..)?;
         Some(parse_offset(rest, OFFSET_LIMIT_MINUTES)?)
@@ -466,20 +401,17 @@ fn boundary_ok(bytes: &[u8], start: usize, len: usize) -> bool {
     before && after
 }
 
-fn parse_name_date(bytes: &[u8], start: usize) -> Option<NaiveDate> {
+fn parse_name_date(bytes: &[u8], start: usize) -> Option<Date> {
     if bytes.get(start + 4) != Some(&b'-') || bytes.get(start + 7) != Some(&b'-') {
         return None;
     }
     let year = parse_digits(bytes, start, 4)?;
     let month = parse_digits(bytes, start + 5, 2)?;
     let day = parse_digits(bytes, start + 8, 2)?;
-    if year == 0 {
-        return None;
-    }
-    NaiveDate::from_ymd_opt(i32::try_from(year).ok()?, month, day)
+    new_date(year, month, day)
 }
 
-fn parse_name_datetime_at(bytes: &[u8], start: usize) -> Option<(NaiveDate, NaiveTime)> {
+fn parse_name_datetime_at(bytes: &[u8], start: usize) -> Option<(Date, Time)> {
     if !boundary_ok(bytes, start, 17) {
         return None;
     }
@@ -490,11 +422,11 @@ fn parse_name_datetime_at(bytes: &[u8], start: usize) -> Option<(NaiveDate, Naiv
     let hour = parse_digits(bytes, start + 11, 2)?;
     let minute = parse_digits(bytes, start + 13, 2)?;
     let second = parse_digits(bytes, start + 15, 2)?;
-    let time = NaiveTime::from_hms_opt(hour, minute, second)?;
+    let time = new_time(hour, minute, second)?;
     Some((date, time))
 }
 
-fn parse_name_date_at(bytes: &[u8], start: usize) -> Option<NaiveDate> {
+fn parse_name_date_at(bytes: &[u8], start: usize) -> Option<Date> {
     if !boundary_ok(bytes, start, 10) {
         return None;
     }
@@ -545,31 +477,12 @@ fn find_name_time(name: &str) -> Option<NameTime> {
     None
 }
 
-fn unix_millis_to_datetime(millis: i64) -> Option<DateTime<Utc>> {
-    let instant = DateTime::<Utc>::from_timestamp_millis(millis)?;
-    let year = instant.year();
+fn unix_millis_to_datetime(millis: i64) -> Option<Timestamp> {
+    let instant = Timestamp::from_millisecond(millis).ok()?;
+    let year = Offset::UTC.to_datetime(instant).year();
     if (2000..=2099).contains(&year) {
         Some(instant)
     } else {
         None
-    }
-}
-
-fn system_time_to_utc(time: SystemTime) -> Option<DateTime<Utc>> {
-    match time.duration_since(UNIX_EPOCH) {
-        Ok(duration) => {
-            let seconds = i64::try_from(duration.as_secs()).ok()?;
-            DateTime::<Utc>::from_timestamp(seconds, duration.subsec_nanos())
-        }
-        Err(error) => {
-            let duration = error.duration();
-            let seconds = i64::try_from(duration.as_secs()).ok()?;
-            let nanos = duration.subsec_nanos();
-            if nanos == 0 {
-                DateTime::<Utc>::from_timestamp(-seconds, 0)
-            } else {
-                DateTime::<Utc>::from_timestamp(-seconds - 1, 1_000_000_000 - nanos)
-            }
-        }
     }
 }

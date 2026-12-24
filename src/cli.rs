@@ -160,7 +160,7 @@ pub fn validate_timezone(zone: &str) -> Result<(), String> {
     if zone.is_empty() {
         return Err("--timezone must not be empty".to_owned());
     }
-    if zone == "UTC" || zone.parse::<chrono_tz::Tz>().is_ok() {
+    if jiff::tz::TimeZoneDatabase::bundled().get(zone).is_ok() {
         return Ok(());
     }
     let bytes = zone.as_bytes();

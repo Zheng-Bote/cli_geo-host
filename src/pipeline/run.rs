@@ -13,7 +13,7 @@ use crate::stages::ports::{PlaceService, Stage, StageContext, StageError};
 use crate::stages::reversegeo::ReverseGeo;
 use crate::stages::thumbnail::Thumbnail;
 use crate::stages::timeline::Timeline;
-use chrono::Utc;
+use jiff::Timestamp;
 use serde::Deserialize;
 use std::any::Any;
 use std::collections::{BTreeSet, VecDeque};
@@ -351,7 +351,7 @@ fn process_photo_attempt(
             thumbnail.format,
         )?);
     }
-    let record = doc.photo_record(Utc::now())?;
+    let record = doc.photo_record(Timestamp::now())?;
     let mut json =
         serde_json::to_vec_pretty(&record).map_err(|error| PhotoError::Json(error.to_string()))?;
     json.push(b'\n');

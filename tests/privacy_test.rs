@@ -270,7 +270,7 @@ fn gps_block_without_position() -> Result<()> {
     let mut doc = Document::new("photo.jpg".to_owned(), jpeg, None, settings.clone());
     Metadata.run(&mut doc, &context)?;
     ImageConvert.run(&mut doc, &context)?;
-    let value = serde_json::to_value(doc.photo_record(chrono::Utc::now())?)?;
+    let value = serde_json::to_value(doc.photo_record(jiff::Timestamp::now())?)?;
     assert_eq!(value["location"]["status"], "none");
     let exif = &value["metadata"]["raw"]["exif"];
     assert!(exif["DateTimeOriginal"].is_string(), "{exif}");

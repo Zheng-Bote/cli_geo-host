@@ -566,7 +566,7 @@ fn attribution_in_json() -> Result<()> {
     ImageConvert.run(&mut doc, &context)?;
     ReverseGeo.run(&mut doc, &context)?;
     CountryFlag.run(&mut doc, &context)?;
-    let record = doc.photo_record(chrono::Utc::now())?;
+    let record = doc.photo_record(jiff::Timestamp::now())?;
     let value = serde_json::to_value(&record)?;
     let place = &value["location"]["place"];
     assert_eq!(place["status"], "found");

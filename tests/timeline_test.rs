@@ -1,12 +1,12 @@
 mod common;
 
 use anyhow::{anyhow, Result};
-use chrono::DateTime;
 use common::*;
 use flagged_thumbs::model::{Document, Settings, StageId, Status, TimePrecision};
 use flagged_thumbs::stages::metadata::Metadata;
 use flagged_thumbs::stages::ports::{Stage, StageContext};
 use flagged_thumbs::stages::timeline::Timeline;
+use jiff::Timestamp;
 use std::fs;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -46,8 +46,8 @@ fn xmp_with_create_date(value: &str) -> String {
 }
 
 fn system_time(rfc3339: &str) -> Result<SystemTime> {
-    let parsed = DateTime::parse_from_rfc3339(rfc3339)?;
-    let seconds = u64::try_from(parsed.timestamp()).map_err(|_| anyhow!("negative timestamp"))?;
+    let parsed = rfc3339.parse::<Timestamp>()?;
+    let seconds = u64::try_from(parsed.as_second()).map_err(|_| anyhow!("negative timestamp"))?;
     Ok(UNIX_EPOCH + Duration::from_secs(seconds))
 }
 
@@ -484,8 +484,8 @@ fn timezone_only_if_known() -> Result<()> {
     assert_eq!(timeline.utc_offset.as_deref(), Some("-04:00"));
     assert!(timeline.timezone.is_none());
 
-    let instant = DateTime::parse_from_rfc3339("2026-05-03T12:00:00Z")?;
-    let millis = instant.timestamp_millis();
+    let instant = "2026-05-03T12:00:00Z".parse::<Timestamp>()?;
+    let millis = instant.as_millisecond();
     let name = format!("IMG_{millis}.jpg");
     let doc = run_timeline(
         &name,

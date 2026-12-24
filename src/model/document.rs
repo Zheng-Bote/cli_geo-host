@@ -4,7 +4,7 @@ use super::record::{
     ThumbnailsRecord, TimelineRecord, SCHEMA_VERSION,
 };
 use super::{ImageFormat, Settings, StageId, Status, ThumbnailFormat, Warning};
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 use thiserror::Error;
@@ -442,7 +442,7 @@ impl Document {
     }
 
     /// Builds the publishable record; exact coordinates are rounded here.
-    pub fn photo_record(&self, processed_at: DateTime<Utc>) -> Result<PhotoRecord, RecordError> {
+    pub fn photo_record(&self, processed_at: Timestamp) -> Result<PhotoRecord, RecordError> {
         let format = self.format.ok_or(RecordError::MissingFormat)?;
         let width = self.width.ok_or(RecordError::MissingDimensions)?;
         let height = self.height.ok_or(RecordError::MissingDimensions)?;
@@ -475,7 +475,7 @@ impl Document {
                 name: env!("CARGO_PKG_NAME").to_owned(),
                 version: env!("CARGO_PKG_VERSION").to_owned(),
             },
-            processed_at: processed_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+            processed_at: format!("{processed_at:.0}"),
             file: FileRecord {
                 name: self.name.clone(),
                 format,
