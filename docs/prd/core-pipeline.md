@@ -4,6 +4,8 @@ status: draft
 archive-after:
 touches:
   - Cargo.toml
+  - Cargo.lock
+  - clippy.toml
   - src/**
   - tests/**
   - data/**
