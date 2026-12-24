@@ -1,11 +1,18 @@
 use super::discover::{self, DiscoverError};
+use super::geocoder::{Geocoder, HttpTransport};
 use super::names::{self, NameError};
 use super::order::STAGE_ORDER;
 use super::output::{self, OutputError, WebState};
-use crate::model::{Document, ModelError, RecordError, Settings, StageId};
+use crate::model::{
+    Document, ModelError, PlaceRecord, RecordError, Settings, StageId, SCHEMA_VERSION,
+};
+use crate::stages::countryflag::CountryFlag;
 use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
-use crate::stages::ports::{Stage, StageContext, StageError};
+use crate::stages::metadata::Metadata;
+use crate::stages::ports::{PlaceService, Stage, StageContext, StageError};
+use crate::stages::reversegeo::ReverseGeo;
 use chrono::Utc;
+use serde::Deserialize;
 use std::any::Any;
 use std::collections::{BTreeSet, VecDeque};
 use std::ffi::OsStr;
@@ -21,6 +28,26 @@ use thiserror::Error;
 pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 /// Maximum pixels being decoded or held at the same time.
 pub const PIXEL_BUDGET: u64 = 200_000_000;
+const MAX_OLD_JSON_BYTES: u64 = 8 * 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+struct OldRecord {
+    schema_version: u32,
+    location: OldLocation,
+}
+
+#[derive(Debug, Deserialize)]
+struct OldLocation {
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+    place: PlaceRecord,
+}
+
+struct PreviousPlace {
+    latitude: f64,
+    longitude: f64,
+    place: PlaceRecord,
+}
 
 /// Final status of one discovered photo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,11 +216,21 @@ where
         .map(|value| value.get())
         .unwrap_or(1)
         .min(photo_count);
+    let geocoder = if settings.offline {
+        None
+    } else {
+        let transport = HttpTransport::new();
+        let endpoint = settings.geocoder_url.clone();
+        Some(Geocoder::new(endpoint, transport))
+    };
     let queue = Mutex::new(VecDeque::from(photos));
     let budget = PixelBudget::new();
     let (sender, receiver) = mpsc::channel();
 
     let outcomes = std::thread::scope(|scope| {
+        let places = geocoder
+            .as_ref()
+            .map(|service| service as &dyn PlaceService);
         for _ in 0..workers {
             let sender = sender.clone();
             let queue = &queue;
@@ -208,7 +245,7 @@ where
                 let Some(path) = next else {
                     break;
                 };
-                let outcome = process_photo(&path, settings, budget);
+                let outcome = process_photo(&path, settings, budget, places);
                 if sender.send(outcome).is_err() {
                     break;
                 }
@@ -237,9 +274,14 @@ where
     })
 }
 
-fn process_photo(path: &Path, settings: &Settings, budget: &PixelBudget) -> PhotoOutcome {
+fn process_photo(
+    path: &Path,
+    settings: &Settings,
+    budget: &PixelBudget,
+    places: Option<&dyn PlaceService>,
+) -> PhotoOutcome {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        process_photo_attempt(path, settings, budget)
+        process_photo_attempt(path, settings, budget, places)
     }));
     match result {
         Ok(Ok(())) => PhotoOutcome {
@@ -274,6 +316,7 @@ fn process_photo_attempt(
     path: &Path,
     settings: &Settings,
     budget: &PixelBudget,
+    places: Option<&dyn PlaceService>,
 ) -> Result<(), PhotoError> {
     let target = photo_target(path, settings)?;
     output::check_web_dir(&target.web)?;
@@ -284,14 +327,18 @@ fn process_photo_attempt(
         .ok()
         .and_then(|metadata| metadata.modified().ok());
     let mut doc = Document::new(target.name.clone(), bytes, modified_at, settings.clone());
-    let context = StageContext {
-        settings,
-        places: None,
-    };
+    let previous = read_previous_place(&target.web, &target.name, settings);
+    let context = StageContext { settings, places };
     for stage_id in STAGE_ORDER {
         match stage_id {
+            StageId::Metadata => {
+                Metadata.run(&mut doc, &context)?;
+                apply_previous_place(&mut doc, previous.as_ref());
+            }
             StageId::ImageConvert => ImageConvert.run(&mut doc, &context)?,
-            other => doc.mark_not_implemented(other),
+            StageId::ReverseGeo => ReverseGeo.run(&mut doc, &context)?,
+            StageId::CountryFlag => CountryFlag.run(&mut doc, &context)?,
+            StageId::Timeline | StageId::Thumbnail => doc.mark_not_implemented(stage_id),
         }
     }
     if !settings.no_redact {
@@ -357,6 +404,65 @@ fn read_limited(path: &Path) -> Result<Vec<u8>, PhotoError> {
         return Err(too_large(len));
     }
     Ok(bytes)
+}
+
+fn read_previous_place(web: &Path, name: &str, settings: &Settings) -> Option<PreviousPlace> {
+    if settings.gps_decimals < 2 {
+        return None;
+    }
+    let json_name = names::json_file_name(name).ok()?;
+    let path = web.join(json_name);
+    let metadata = fs::symlink_metadata(&path).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_OLD_JSON_BYTES {
+        return None;
+    }
+    let file = File::open(&path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_OLD_JSON_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_OLD_JSON_BYTES {
+        return None;
+    }
+    let record: OldRecord = serde_json::from_slice(&bytes).ok()?;
+    if record.schema_version != SCHEMA_VERSION {
+        return None;
+    }
+    if record.location.place.source.as_deref() != Some("openstreetmap") {
+        return None;
+    }
+    let latitude = record.location.latitude?;
+    let longitude = record.location.longitude?;
+    if !latitude.is_finite()
+        || !longitude.is_finite()
+        || !(-90.0..=90.0).contains(&latitude)
+        || !(-180.0..=180.0).contains(&longitude)
+    {
+        return None;
+    }
+    Some(PreviousPlace {
+        latitude,
+        longitude,
+        place: record.location.place,
+    })
+}
+
+fn apply_previous_place(doc: &mut Document, previous: Option<&PreviousPlace>) {
+    let Some(previous) = previous else {
+        return;
+    };
+    let Some((latitude, longitude)) = doc.exact_coordinates() else {
+        return;
+    };
+    if rounded_hundredths(latitude) == rounded_hundredths(previous.latitude)
+        && rounded_hundredths(longitude) == rounded_hundredths(previous.longitude)
+    {
+        doc.set_previous_place(previous.place.clone());
+    }
+}
+
+fn rounded_hundredths(value: f64) -> i64 {
+    (value * 100.0).round() as i64
 }
 
 fn cleanup_failed_outputs(path: &Path) {

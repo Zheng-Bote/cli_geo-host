@@ -37,13 +37,20 @@ fn record_is_complete() -> Result<()> {
     assert_eq!(value["file"]["size_bytes"], original_size);
     assert_eq!(value["file"]["width"], 640);
     assert_eq!(value["file"]["height"], 503);
-    assert_eq!(value["metadata"]["status"], "undetermined");
+    for status in [
+        &value["metadata"]["status"],
+        &value["location"]["status"],
+        &value["location"]["place"]["status"],
+        &value["country"]["status"],
+    ] {
+        assert!(
+            matches!(status.as_str(), Some("found" | "none" | "undetermined")),
+            "unexpected status {status}"
+        );
+    }
     assert!(value["metadata"]["raw"]["exif"].is_object());
     assert!(value["metadata"]["raw"]["iptc"].is_object());
     assert!(value["metadata"]["raw"]["xmp"].is_object());
-    assert_eq!(value["location"]["status"], "undetermined");
-    assert_eq!(value["location"]["place"]["status"], "undetermined");
-    assert_eq!(value["country"]["status"], "undetermined");
     assert_eq!(value["timeline"]["status"], "undetermined");
     assert_eq!(value["redaction"]["status"], "disabled");
     assert_eq!(value["thumbnails"]["status"], "undetermined");
@@ -78,6 +85,52 @@ fn status_values_are_distinct() -> Result<()> {
     assert_ne!(found, none);
     assert_ne!(found, undetermined);
     assert_ne!(none, undetermined);
+
+    let dir = tempdir()?;
+    let root = dir.path();
+    copy_fixture("formats/apollo11.png", &root.join("none.png"))?;
+    let base = fs::read(fixture_path("photos/apollo11.jpg"))?;
+    let nearby = jpeg_with_metadata(
+        &base,
+        &TestMetadata {
+            gps: Some((48.137_43, 11.575_49)),
+            ..TestMetadata::default()
+        },
+    )?;
+    fs::write(root.join("found.jpg"), nearby)?;
+    let far = jpeg_with_metadata(
+        &base,
+        &TestMetadata {
+            gps: Some((-40.0, -30.0)),
+            ..TestMetadata::default()
+        },
+    )?;
+    fs::write(root.join("undetermined.jpg"), far)?;
+    let out = run_cli(&[
+        "--offline".to_owned(),
+        "--no-redact".to_owned(),
+        path_arg(root)?,
+    ])?;
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
+    let web = root.join("web");
+    let none_json = read_json(&web.join("none.png.json"))?;
+    let found_json = read_json(&web.join("found.jpg.json"))?;
+    let undetermined_json = read_json(&web.join("undetermined.jpg.json"))?;
+    assert_eq!(none_json["location"]["place"]["status"], "none");
+    assert_eq!(none_json["country"]["status"], "none");
+    assert_eq!(found_json["location"]["place"]["status"], "found");
+    assert_eq!(found_json["country"]["status"], "found");
+    assert_eq!(
+        undetermined_json["location"]["place"]["status"],
+        "undetermined"
+    );
+    assert_eq!(undetermined_json["country"]["status"], "undetermined");
+    let warnings = undetermined_json["warnings"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("warnings is not an array"))?;
+    assert!(warnings
+        .iter()
+        .any(|warning| warning["stage"] == "reversegeo"));
     Ok(())
 }
 

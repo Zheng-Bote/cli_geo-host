@@ -98,6 +98,18 @@ pub enum RecordError {
     MissingThumbnailFileName { label: String },
 }
 
+/// Raw date and offset strings read from metadata, kept for the timeline stage.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RawTimeData {
+    pub exif_date_time_original: Option<String>,
+    pub exif_offset_time_original: Option<String>,
+    pub exif_date_time_digitized: Option<String>,
+    pub exif_offset_time_digitized: Option<String>,
+    pub exif_date_time: Option<String>,
+    pub exif_offset_time: Option<String>,
+    pub xmp_create_date: Option<String>,
+}
+
 /// In-memory document of one photo. It contains non-publishable values and is
 /// deliberately not serializable; only [`PhotoRecord`] is written to JSON.
 #[derive(Debug, Clone)]
@@ -122,8 +134,16 @@ pub struct Document {
     exact_longitude: Option<f64>,
     altitude_m: Option<f64>,
     place: PlaceRecord,
+    previous_place: Option<PlaceRecord>,
     country: CountryRecord,
     timeline: TimelineRecord,
+    exif_date_time_original: Option<String>,
+    exif_offset_time_original: Option<String>,
+    exif_date_time_digitized: Option<String>,
+    exif_offset_time_digitized: Option<String>,
+    exif_date_time: Option<String>,
+    exif_offset_time: Option<String>,
+    xmp_create_date: Option<String>,
     thumbnails_status: Status,
     thumbnails: Vec<EncodedThumbnail>,
     warnings: Vec<Warning>,
@@ -158,8 +178,16 @@ impl Document {
             exact_longitude: None,
             altitude_m: None,
             place: PlaceRecord::empty(Status::Undetermined),
+            previous_place: None,
             country: CountryRecord::empty(Status::Undetermined),
             timeline: TimelineRecord::empty(Status::Undetermined),
+            exif_date_time_original: None,
+            exif_offset_time_original: None,
+            exif_date_time_digitized: None,
+            exif_offset_time_digitized: None,
+            exif_date_time: None,
+            exif_offset_time: None,
+            xmp_create_date: None,
             thumbnails_status: Status::Undetermined,
             thumbnails: Vec::new(),
             warnings: Vec::new(),
@@ -211,6 +239,89 @@ impl Document {
         &self.warnings
     }
 
+    /// Status of the metadata section.
+    pub fn metadata_status(&self) -> Status {
+        self.metadata_status
+    }
+
+    /// Camera make after privacy cleanup.
+    pub fn camera_make(&self) -> Option<&str> {
+        self.camera_make.as_deref()
+    }
+
+    /// Camera model after privacy cleanup.
+    pub fn camera_model(&self) -> Option<&str> {
+        self.camera_model.as_deref()
+    }
+
+    /// Status of the location section.
+    pub fn location_status(&self) -> Status {
+        self.location_status
+    }
+
+    /// Exact latitude and longitude, when valid.
+    pub fn exact_coordinates(&self) -> Option<(f64, f64)> {
+        match (self.exact_latitude, self.exact_longitude) {
+            (Some(latitude), Some(longitude)) => Some((latitude, longitude)),
+            _ => None,
+        }
+    }
+
+    /// Altitude in whole metres, when valid.
+    pub fn altitude_m(&self) -> Option<f64> {
+        self.altitude_m
+    }
+
+    /// Place result of the reverse-geo stage.
+    pub fn place(&self) -> &PlaceRecord {
+        &self.place
+    }
+
+    /// Country result of the country-flag stage.
+    pub fn country(&self) -> &CountryRecord {
+        &self.country
+    }
+
+    /// Raw EXIF DateTimeOriginal value.
+    pub fn exif_date_time_original(&self) -> Option<&str> {
+        self.exif_date_time_original.as_deref()
+    }
+
+    /// Raw EXIF OffsetTimeOriginal value.
+    pub fn exif_offset_time_original(&self) -> Option<&str> {
+        self.exif_offset_time_original.as_deref()
+    }
+
+    /// Raw EXIF DateTimeDigitized value.
+    pub fn exif_date_time_digitized(&self) -> Option<&str> {
+        self.exif_date_time_digitized.as_deref()
+    }
+
+    /// Raw EXIF OffsetTimeDigitized value.
+    pub fn exif_offset_time_digitized(&self) -> Option<&str> {
+        self.exif_offset_time_digitized.as_deref()
+    }
+
+    /// Raw EXIF DateTime value.
+    pub fn exif_date_time(&self) -> Option<&str> {
+        self.exif_date_time.as_deref()
+    }
+
+    /// Raw EXIF OffsetTime value.
+    pub fn exif_offset_time(&self) -> Option<&str> {
+        self.exif_offset_time.as_deref()
+    }
+
+    /// Raw XMP CreateDate value.
+    pub fn xmp_create_date(&self) -> Option<&str> {
+        self.xmp_create_date.as_deref()
+    }
+
+    /// Previous service place passed in by the pipeline, if it matches this run.
+    pub(crate) fn previous_place(&self) -> Option<&PlaceRecord> {
+        self.previous_place.as_ref()
+    }
+
     /// The only way to obtain an image for thumbnails. With redaction enabled
     /// it fails until the redaction stage has produced a redacted image.
     pub fn display_image(&self) -> Result<&ImageData, DisplayImageError> {
@@ -240,6 +351,61 @@ impl Document {
         self.height = Some(image.height);
         self.working_image = Some(image);
         Ok(())
+    }
+
+    pub(crate) fn set_metadata_status(&mut self, status: Status) {
+        self.metadata_status = status;
+    }
+
+    pub(crate) fn set_camera(&mut self, make: Option<String>, model: Option<String>) {
+        self.camera_make = make;
+        self.camera_model = model;
+    }
+
+    pub(crate) fn set_raw_metadata(
+        &mut self,
+        exif: BTreeMap<String, serde_json::Value>,
+        iptc: BTreeMap<String, serde_json::Value>,
+        xmp: BTreeMap<String, serde_json::Value>,
+    ) {
+        self.raw_exif = exif;
+        self.raw_iptc = iptc;
+        self.raw_xmp = xmp;
+    }
+
+    pub(crate) fn set_location(
+        &mut self,
+        status: Status,
+        latitude: Option<f64>,
+        longitude: Option<f64>,
+        altitude_m: Option<f64>,
+    ) {
+        self.location_status = status;
+        self.exact_latitude = latitude;
+        self.exact_longitude = longitude;
+        self.altitude_m = altitude_m;
+    }
+
+    pub(crate) fn set_place(&mut self, place: PlaceRecord) {
+        self.place = place;
+    }
+
+    pub(crate) fn set_previous_place(&mut self, place: PlaceRecord) {
+        self.previous_place = Some(place);
+    }
+
+    pub(crate) fn set_country(&mut self, country: CountryRecord) {
+        self.country = country;
+    }
+
+    pub(crate) fn set_raw_times(&mut self, times: RawTimeData) {
+        self.exif_date_time_original = times.exif_date_time_original;
+        self.exif_offset_time_original = times.exif_offset_time_original;
+        self.exif_date_time_digitized = times.exif_date_time_digitized;
+        self.exif_offset_time_digitized = times.exif_offset_time_digitized;
+        self.exif_date_time = times.exif_date_time;
+        self.exif_offset_time = times.exif_offset_time;
+        self.xmp_create_date = times.xmp_create_date;
     }
 
     pub(crate) fn thumbnails(&self) -> &[EncodedThumbnail] {

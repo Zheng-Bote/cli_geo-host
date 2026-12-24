@@ -54,16 +54,7 @@ fn stage_order_is_fixed() -> Result<()> {
             stages.push(stage.to_owned());
         }
     }
-    assert_eq!(
-        stages,
-        [
-            "metadata",
-            "reversegeo",
-            "countryflag",
-            "timeline",
-            "thumbnail"
-        ]
-    );
+    assert_eq!(stages, ["timeline", "thumbnail"]);
     Ok(())
 }
 

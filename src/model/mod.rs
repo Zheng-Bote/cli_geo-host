@@ -8,6 +8,7 @@ mod stage_id;
 mod status;
 mod warning;
 
+pub(crate) use document::RawTimeData;
 pub use document::{DisplayImageError, Document, ImageData, ModelError, RecordError};
 pub use format::ImageFormat;
 pub use record::{
