@@ -1,6 +1,6 @@
 # feat: Kern — Fotos auswerten und Thumbnails erzeugen
 
-Closes #<Nummer des Issues>
+Closes #1
 
 ## Inhalt
 
