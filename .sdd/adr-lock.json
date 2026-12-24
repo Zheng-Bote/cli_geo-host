@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "entries": {
+    "docs/adr/0001-image-codecs.md": "4f3027d1bc39ff7af079dd73172f12794caddd362c5cd0457f80167dfcd5016d",
+    "docs/adr/0002-offline-geodata.md": "14b69684bc71322eab680923e23c84fdb67ff770d2f05f9b441c9cf0b2051c78",
+    "docs/adr/0003-geocoding-service.md": "63ef14625f59636fa10d061031b512e67c67bad743c35f334fce53f9e5020ecd",
+    "docs/adr/0004-core-dependencies.md": "870e0262e7eb4dd07103d25b4543d6625eb4fbaa86270d5f130a69cccdfbea7e",
+    "docs/adr/0005-time-zone-crate.md": "176b69c0d6dab439aa1d33cc2bbc8cf42df73df6ff000c7df36a8e5356813cad"
+  }
+}
