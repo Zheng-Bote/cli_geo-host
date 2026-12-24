@@ -1,6 +1,6 @@
 # fix: Unsichere Lesungen nicht als Text ausgeben
 
-Closes #<Issue-Nummer>
+Closes #7
 
 ## Inhalt
 
