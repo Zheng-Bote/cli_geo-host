@@ -12,6 +12,7 @@ use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
 use crate::stages::metadata::Metadata;
 use crate::stages::ocr_text::OcrText;
 use crate::stages::ports::{FaceFinder, PlaceService, Stage, StageContext, StageError, TextReader};
+use crate::stages::privacy_redact::PrivacyRedact;
 use crate::stages::reversegeo::ReverseGeo;
 use crate::stages::thumbnail::Thumbnail;
 use crate::stages::timeline::Timeline;
@@ -80,6 +81,7 @@ pub struct RunReport {
     pub processed: usize,
     pub skipped: usize,
     pub failed: usize,
+    pub without_thumbnails: usize,
 }
 
 /// Invalid invocation or unreadable input before processing starts.
@@ -290,6 +292,7 @@ where
             processed,
             skipped,
             failed,
+            without_thumbnails: 0,
         });
     }
     let photo_count = photos.len();
@@ -346,9 +349,15 @@ where
         outcomes
     });
 
+    let mut without_thumbnails = 0usize;
     for outcome in &outcomes {
         match outcome.status {
-            PhotoStatus::Processed => processed += 1,
+            PhotoStatus::Processed => {
+                processed += 1;
+                if outcome.message.is_some() {
+                    without_thumbnails += 1;
+                }
+            }
             PhotoStatus::Failed => failed += 1,
             PhotoStatus::Skipped => {}
         }
@@ -357,6 +366,7 @@ where
         processed,
         skipped,
         failed,
+        without_thumbnails,
     })
 }
 
@@ -373,10 +383,10 @@ fn process_photo(
         process_photo_attempt(path, settings, budgets, places, slots, text, faces)
     }));
     match result {
-        Ok(Ok(())) => PhotoOutcome {
+        Ok(Ok(message)) => PhotoOutcome {
             path: path.to_path_buf(),
             status: PhotoStatus::Processed,
-            message: None,
+            message,
         },
         Ok(Err(error)) => {
             cleanup_failed_outputs(path);
@@ -409,7 +419,7 @@ fn process_photo_attempt(
     slots: &ModelSlots,
     text: &dyn TextReader,
     faces: &dyn FaceFinder,
-) -> Result<(), PhotoError> {
+) -> Result<Option<String>, PhotoError> {
     let target = photo_target(path, settings)?;
     output::check_web_dir(&target.web)?;
     let len = fs::metadata(path)
@@ -448,10 +458,22 @@ fn process_photo_attempt(
                 let _slot = slots.acquire();
                 FaceDetection.run(&mut doc, &context)?;
             }
-            StageId::PrivacyRedact => {}
+            StageId::PrivacyRedact => PrivacyRedact.run(&mut doc, &context)?,
             StageId::Thumbnail => Thumbnail.run(&mut doc, &context)?,
         }
     }
+    let without_thumbnails = if !settings.no_redact && doc.display_image().is_err() {
+        let reason = doc
+            .warnings()
+            .iter()
+            .rev()
+            .find(|warning| warning.stage == StageId::PrivacyRedact)
+            .map(|warning| warning.message.clone())
+            .unwrap_or_else(|| "redaction is unavailable".to_owned());
+        Some(format!("{}: {reason}", path.display()))
+    } else {
+        None
+    };
     for thumbnail in doc.thumbnails_mut() {
         thumbnail.file_name = Some(names::thumbnail_file_name(
             &target.name,
@@ -476,7 +498,7 @@ fn process_photo_attempt(
     }
     let json_name = names::json_file_name(&target.name)?;
     output::write_atomic(&target.web, &json_name, &json)?;
-    Ok(())
+    Ok(without_thumbnails)
 }
 
 fn photo_target(path: &Path, settings: &Settings) -> Result<PhotoTarget, PhotoError> {

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 use tempfile::tempdir;
 
-// core-pipeline AC-26: the pipeline executes the six stages in a fixed order unchanged by options
+// core-pipeline AC-26: the pipeline executes its stages in a fixed order unchanged by options
 #[test]
 fn stage_order_is_fixed() -> Result<()> {
     assert_eq!(
@@ -22,6 +22,7 @@ fn stage_order_is_fixed() -> Result<()> {
             StageId::Timeline,
             StageId::OcrText,
             StageId::FaceDetection,
+            StageId::PrivacyRedact,
             StageId::Thumbnail,
         ]
     );

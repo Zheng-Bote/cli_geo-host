@@ -31,15 +31,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if !settings.no_redact {
-        eprintln!(
-            "warning: redaction is not available yet; only JSON files are written (use --no-redact for thumbnails without redaction)"
-        );
-    }
-    println!(
+    let mut summary = format!(
         "processed: {}, skipped: {}, failed: {}",
         report.processed, report.skipped, report.failed
     );
+    if report.without_thumbnails > 0 {
+        summary.push_str(&format!(
+            ", without thumbnails: {}",
+            report.without_thumbnails
+        ));
+    }
+    println!("{summary}");
     if report.failed > 0 {
         ExitCode::from(1)
     } else {

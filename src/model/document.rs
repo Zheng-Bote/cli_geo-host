@@ -48,6 +48,11 @@ impl ImageData {
         &self.rgb
     }
 
+    /// Mutable tightly packed RGB8 bytes for in-place redaction.
+    pub(crate) fn as_rgb_mut(&mut self) -> &mut [u8] {
+        &mut self.rgb
+    }
+
     /// Pixel at `(x, y)`, if inside the image.
     pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 3]> {
         if x >= self.width || y >= self.height {
@@ -405,6 +410,26 @@ impl Document {
         self.working_image.as_ref()
     }
 
+    /// Removes and returns the upright working image for in-place redaction.
+    pub(crate) fn take_working_image(&mut self) -> Option<ImageData> {
+        self.working_image.take()
+    }
+
+    /// Status of the text recognition result.
+    pub(crate) fn text_status(&self) -> Status {
+        self.text_status
+    }
+
+    /// Status of the face detection result.
+    pub(crate) fn faces_status(&self) -> Status {
+        self.faces_status
+    }
+
+    /// Status of the plate recognition result.
+    pub(crate) fn plate_status(&self) -> Status {
+        self.plate_status
+    }
+
     /// Face regions kept in memory for redaction.
     pub(crate) fn face_regions(&self) -> &[Region] {
         &self.face_regions
@@ -449,6 +474,11 @@ impl Document {
         self.height = Some(image.height);
         self.working_image = Some(image);
         Ok(())
+    }
+
+    /// Stores the redacted image produced from the working image.
+    pub(crate) fn set_redacted_image(&mut self, image: ImageData) {
+        self.redacted_image = Some(image);
     }
 
     pub(crate) fn set_metadata_status(&mut self, status: Status) {
@@ -577,6 +607,12 @@ impl Document {
         }
         let redaction = if self.settings.no_redact {
             RedactionStatus::Disabled
+        } else if self.redacted_image.is_some() {
+            if self.face_regions.is_empty() && self.plate_regions.is_empty() {
+                RedactionStatus::NotNeeded
+            } else {
+                RedactionStatus::Applied
+            }
         } else {
             RedactionStatus::Unavailable
         };

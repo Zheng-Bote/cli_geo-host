@@ -2,7 +2,7 @@ use crate::model::{Settings, ThumbnailFormat, DEFAULT_GEOCODER_URL};
 use clap::Parser;
 use std::path::PathBuf;
 
-/// Prepare photos for the web: write one JSON file per photo and, with `--no-redact`, thumbnails.
+/// Prepare photos for the web: write one JSON file per photo and redacted thumbnails.
 #[derive(Debug, Parser)]
 #[command(name = "flagged_thumbs", version, about)]
 pub struct Cli {
@@ -18,7 +18,7 @@ pub struct Cli {
     /// Online reverse geocoder URL (https only).
     #[arg(long, default_value = DEFAULT_GEOCODER_URL)]
     pub geocoder_url: String,
-    /// Explicitly skip redaction and create thumbnails.
+    /// Explicitly skip redaction and create unredacted thumbnails.
     #[arg(long)]
     pub no_redact: bool,
     /// Comma-separated thumbnail sizes along the longest side (1 to 8 values from 16 to 8192).
