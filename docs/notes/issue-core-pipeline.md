@@ -22,8 +22,8 @@ Neue Stufen kommen an ihren festen Platz in `STAGE_ORDER` (Tech Spec, Abschnitt 
 - [x] **Security:** Netzzugriff nach ADR 0003, sonst keine neuen Zugriffe.
 - [x] **No data loss:** Originale werden nur gelesen, Ausgaben atomar geschrieben.
 - [ ] **Standards:** wird mit der Umsetzung geprüft.
-- [x] **Dependencies:** ADR 0001, 0003 und 0004.
-- [x] **ADR:** 0001 bis 0004 sind angenommen.
+- [x] **Dependencies:** ADR 0001, 0003, 0004 und 0005.
+- [x] **ADR:** 0001 bis 0005 sind angenommen.
 
 ## Acceptance criteria
 
