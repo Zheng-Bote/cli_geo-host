@@ -42,3 +42,16 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --workspace --locked --no-fail-fast
+      # Only these tests need the model (ADR 0008); the script checks its SHA-256 in any case.
+      - name: Cache the tag model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/tag-model
+          key: tag-model-${{ hashFiles('tools/fetch-tag-model.sh') }}
+          enableCrossOsArchive: true
+      - name: Fetch the tag model
+        run: tools/fetch-tag-model.sh target/tag-model
+      - name: Tests with the tag model
+        run: cargo test --locked --test tags_test -- --ignored
+        env:
+          FLAGGED_THUMBS_TAG_MODEL: ${{ github.workspace }}/target/tag-model/clip-vit-b32-vision-int8.onnx
