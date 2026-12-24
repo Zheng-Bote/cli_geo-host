@@ -5,7 +5,8 @@ Ordner und schreibt je Foto eine vollständige JSON-Datei und Thumbnails in den
 Unterordner `web` neben die Originale. In den Thumbnails sind erkannte Gesichter und
 Kennzeichen grob verpixelt. Die Originale bleiben unverändert.
 
-**Die Erkennung findet nicht alles. Bilder vor dem Veröffentlichen ansehen.**
+**Die Erkennung findet nicht alles, zum Beispiel oft keine Gesichter von der Seite.
+Bilder vor dem Veröffentlichen ansehen.**
 
 ## Bauen
 
@@ -63,8 +64,9 @@ Fotos; der Exit-Code ändert sich nicht.
 
 Die Erkennung findet nicht alles; was übersehen werden kann, steht in den
 [Grenzen des PRD](docs/prd/privacy-redaction.md#grenzen). Auch zu viel wird
-verpixelt: Kurze Texte aus Buchstaben und Ziffern gelten als Kennzeichen. Und
-Verpixeln ist kein Löschen: Grobe Farben bleiben erhalten.
+verpixelt: Kurze Texte aus Buchstaben und Ziffern gelten als Kennzeichen, und
+Tierköpfe oder Figuren können als Gesicht gelten. Und Verpixeln ist kein Löschen:
+Grobe Farben bleiben erhalten.
 
 ## Exit-Codes
 
@@ -85,8 +87,8 @@ zusätzlich aus IPTC und XMP.
 
 Die JSON-Datei nennt neben den Metadaten auch:
 
-- `text`: die im Bild erkannten Texte, bereinigt wie die Metadaten; Texte, die als
-  Kennzeichen gelten, fehlen.
+- `text`: die im Bild mit ausreichender Sicherheit erkannten Texte, bereinigt wie die
+  Metadaten; Texte, die als Kennzeichen gelten, fehlen.
 - `faces` und `plates`: nur die Anzahl der Gesichter und Kennzeichen, keine
   Positionen und keine Kennzeichentexte.
 - `redaction.status`: `applied` (etwas geschwärzt), `not_needed` (geprüft, nichts

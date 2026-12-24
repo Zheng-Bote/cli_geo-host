@@ -366,6 +366,31 @@ fn none_differs_from_undetermined() -> Result<()> {
     Ok(())
 }
 
+// privacy-redaction AC-13: uncertain readings are no text, but still count as a plate
+#[test]
+fn uncertain_readings_only_count_as_plates() -> Result<()> {
+    let settings = default_settings();
+    let bytes = fs::read(fixture_path("photos/german-text.png"))?;
+    let noise = FixedText {
+        readings: vec![reading(10, 10, "S", 0.49, false)],
+    };
+    let value = ocr_record(bytes.clone(), &settings, &noise)?;
+    assert_eq!(value["text"]["status"], "none");
+    assert_eq!(value["text"]["items"], serde_json::json!([]));
+    assert_eq!(value["plates"]["status"], "none");
+
+    let mixed = FixedText {
+        readings: vec![
+            reading(10, 10, "Rathaus", 0.5, false),
+            reading(10, 50, "OD AL 1509", 0.1, false),
+        ],
+    };
+    let value = ocr_record(bytes, &settings, &mixed)?;
+    assert_eq!(value["text"]["items"], serde_json::json!(["Rathaus"]));
+    assert_eq!(value["plates"]["count"], 1);
+    Ok(())
+}
+
 // privacy-redaction AC-16: models and dictionary are embedded and match ADR 0007
 #[test]
 fn models_are_embedded_and_unchanged() -> Result<()> {

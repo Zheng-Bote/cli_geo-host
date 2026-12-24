@@ -8,6 +8,10 @@ pub const MAX_ITEMS: usize = 200;
 /// Maximum number of characters per text item.
 pub const MAX_ITEM_CHARS: usize = 200;
 
+/// Texts read with less confidence are noise, such as single letters in foliage. Plates are found in
+/// every reading, however uncertain.
+pub const MIN_TEXT_CONFIDENCE: f32 = 0.5;
+
 /// The `ocr-text` stage: reads text lines, finds plates and cleans publishable texts.
 pub struct OcrText;
 
@@ -36,13 +40,7 @@ impl Stage for OcrText {
                 return Ok(());
             }
         };
-        if readings.is_empty() {
-            doc.set_text(Status::None, Vec::new());
-            doc.set_plates(Status::None, Vec::new());
-            return Ok(());
-        }
-
-        let (items, plate_regions, limited) = {
+        let (text_status, items, plate_regions, limited) = {
             let cleanup = Cleanup::new(
                 doc.serials(),
                 doc.exact_coordinates(),
@@ -51,6 +49,7 @@ impl Stage for OcrText {
             let groups = group_readings(&readings);
             let mut items_with_region = Vec::new();
             let mut plate_regions = Vec::new();
+            let mut text_status = Status::None;
             for group in groups {
                 let mut region = readings[group[0]].region;
                 for &index in &group[1..] {
@@ -58,10 +57,15 @@ impl Stage for OcrText {
                 }
                 if group.iter().any(|&index| is_plate(&readings[index].text)) {
                     plate_regions.push(region);
+                    text_status = Status::Found;
                     continue;
                 }
-                let chosen = choose_reading(&readings, &group);
-                if let Some(text) = sanitize_text(&readings[chosen].text, &cleanup) {
+                let chosen = &readings[choose_reading(&readings, &group)];
+                if chosen.confidence < MIN_TEXT_CONFIDENCE {
+                    continue;
+                }
+                text_status = Status::Found;
+                if let Some(text) = sanitize_text(&chosen.text, &cleanup) {
                     items_with_region.push((region, text));
                 }
             }
@@ -81,7 +85,7 @@ impl Stage for OcrText {
                 };
                 items.push(text);
             }
-            (items, plate_regions, limited)
+            (text_status, items, plate_regions, limited)
         };
 
         if limited {
@@ -96,7 +100,7 @@ impl Stage for OcrText {
         } else {
             Status::Found
         };
-        doc.set_text(Status::Found, items);
+        doc.set_text(text_status, items);
         doc.set_plates(plate_status, plate_regions);
         Ok(())
     }

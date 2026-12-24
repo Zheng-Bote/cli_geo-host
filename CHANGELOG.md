@@ -15,7 +15,7 @@
   Blöcken, ein Kennzeichen aus höchstens 2. Scheitert die Erkennung an einem Foto,
   entsteht für dieses Foto kein Thumbnail; eine Meldung nennt Foto und Grund, die
   Zusammenfassung nennt die Zahl, der Exit-Code ändert sich nicht.
-- Liest Texte im Bild und schreibt sie bereinigt ins JSON; Texte, die als Kennzeichen
+- Liest Texte im Bild und schreibt sie bereinigt ins JSON, unsichere Lesungen nicht; Texte, die als Kennzeichen
   gelten, fehlen dort.
 - Nennt im JSON die Anzahl der Gesichter und der Kennzeichen, ohne Positionen und
   ohne Kennzeichentexte.
@@ -40,7 +40,7 @@
 ### Bekannte Grenzen
 
 - Die Erkennung findet nicht alles: übersehen werden können sehr kleine, stark
-  verdeckte oder ganz abgewandte Gesichter, unscharfe oder sehr kleine Kennzeichen
+  verdeckte, von der Seite gezeigte oder abgewandte Gesichter, unscharfe oder sehr kleine Kennzeichen
   sowie Kennzeichen nur aus Buchstaben oder Ziffern. Bilder vor dem Veröffentlichen
   ansehen.
 - IPTC und XMP werden nur aus JPEG gelesen; bei den anderen Formaten fehlen diese
