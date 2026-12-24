@@ -6,9 +6,10 @@ pub mod names;
 pub mod order;
 pub mod output;
 pub mod run;
+pub mod tag_model;
 
 pub use order::STAGE_ORDER;
 pub use run::{
-    run, run_with, PhotoOutcome, PhotoStatus, RunError, RunReport, MAX_FILE_BYTES,
+    run, run_with, PhotoOutcome, PhotoStatus, RunError, RunReport, Services, MAX_FILE_BYTES,
     MAX_PARALLEL_MODEL_RUNS, PIXEL_BUDGET,
 };

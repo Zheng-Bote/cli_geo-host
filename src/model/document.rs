@@ -1,7 +1,7 @@
 use super::record::{
     CountRecord, CountryRecord, FileRecord, GeneratorRecord, LocationRecord, MetadataRecord,
-    PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord, RedactionStatus, TextRecord,
-    ThumbnailItem, ThumbnailsRecord, TimelineRecord, SCHEMA_VERSION,
+    PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord, RedactionStatus, TagsRecord,
+    TextRecord, ThumbnailItem, ThumbnailsRecord, TimelineRecord, SCHEMA_VERSION,
 };
 use super::{ImageFormat, Settings, StageId, Status, ThumbnailFormat, Warning};
 use jiff::Timestamp;
@@ -201,6 +201,7 @@ pub struct Document {
     place: PlaceRecord,
     previous_place: Option<PlaceRecord>,
     country: CountryRecord,
+    tags: TagsRecord,
     timeline: TimelineRecord,
     text_status: Status,
     text_items: Vec<String>,
@@ -252,6 +253,7 @@ impl Document {
             place: PlaceRecord::empty(Status::Undetermined),
             previous_place: None,
             country: CountryRecord::empty(Status::Undetermined),
+            tags: TagsRecord::empty(Status::Undetermined),
             timeline: TimelineRecord::empty(Status::Undetermined),
             text_status: Status::Undetermined,
             text_items: Vec::new(),
@@ -358,6 +360,11 @@ impl Document {
     /// Country result of the country-flag stage.
     pub fn country(&self) -> &CountryRecord {
         &self.country
+    }
+
+    /// Tag result of the ai-tagging stage.
+    pub fn tags(&self) -> &TagsRecord {
+        &self.tags
     }
 
     /// Timeline result of the timeline stage.
@@ -545,6 +552,10 @@ impl Document {
         self.country = country;
     }
 
+    pub(crate) fn set_tags(&mut self, tags: TagsRecord) {
+        self.tags = tags;
+    }
+
     pub(crate) fn set_timeline(&mut self, timeline: TimelineRecord) {
         self.timeline = timeline;
     }
@@ -648,6 +659,7 @@ impl Document {
                 place: self.place.clone(),
             },
             country: self.country.clone(),
+            tags: self.tags.clone(),
             timeline: self.timeline.clone(),
             text: TextRecord {
                 status: self.text_status,

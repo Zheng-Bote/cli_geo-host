@@ -1,5 +1,6 @@
 //! Pipeline stages. A stage only reads and extends the shared document.
 
+pub mod ai_tagging;
 pub mod countryflag;
 pub mod face_detection;
 pub mod gazetteer;

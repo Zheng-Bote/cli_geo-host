@@ -14,8 +14,9 @@ pub(crate) use document::{EncodedThumbnail, RawTimeData};
 pub use format::ImageFormat;
 pub use record::{
     CountRecord, CountryRecord, FileRecord, GeneratorRecord, LocationRecord, MetadataRecord,
-    PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord, RedactionStatus, TextRecord,
-    ThumbnailItem, ThumbnailsRecord, TimePrecision, TimelineRecord, SCHEMA_VERSION,
+    PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord, RedactionStatus, TagItem,
+    TagsRecord, TextRecord, ThumbnailItem, ThumbnailsRecord, TimePrecision, TimelineRecord,
+    SCHEMA_VERSION, TAG_MODEL_NAME,
 };
 pub use settings::{Settings, ThumbnailFormat, DEFAULT_GEOCODER_URL, DEFAULT_SIZES};
 pub use stage_id::StageId;

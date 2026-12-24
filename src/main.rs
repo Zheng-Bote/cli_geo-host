@@ -31,6 +31,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    for notice in &report.notices {
+        eprintln!("{notice}");
+    }
     println!("{report}");
     if report.failed > 0 {
         ExitCode::from(1)

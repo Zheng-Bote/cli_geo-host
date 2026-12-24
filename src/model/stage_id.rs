@@ -12,6 +12,8 @@ pub enum StageId {
     ReverseGeo,
     #[serde(rename = "countryflag")]
     CountryFlag,
+    #[serde(rename = "ai-tagging")]
+    AiTagging,
     #[serde(rename = "timeline")]
     Timeline,
     #[serde(rename = "ocr-text")]
@@ -32,6 +34,7 @@ impl StageId {
             StageId::ImageConvert => "image-convert",
             StageId::ReverseGeo => "reversegeo",
             StageId::CountryFlag => "countryflag",
+            StageId::AiTagging => "ai-tagging",
             StageId::Timeline => "timeline",
             StageId::OcrText => "ocr-text",
             StageId::FaceDetection => "face-detection",

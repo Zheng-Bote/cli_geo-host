@@ -35,6 +35,7 @@ fn run_timeline(
         places: None,
         text: &NO_TEXT,
         faces: &NO_FACES,
+        tagger: &NO_TAGS,
     };
     Metadata.run(&mut doc, &context)?;
     Timeline.run(&mut doc, &context)?;

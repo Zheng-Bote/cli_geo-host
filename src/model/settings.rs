@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// Default online geocoder address (ADR 0003).
 pub const DEFAULT_GEOCODER_URL: &str = "https://nominatim.openstreetmap.org/reverse";
@@ -43,6 +44,7 @@ pub struct Settings {
     pub thumbnail_format: ThumbnailFormat,
     pub gps_decimals: u8,
     pub timezone: Option<String>,
+    pub tag_model: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -56,6 +58,7 @@ impl Default for Settings {
             thumbnail_format: ThumbnailFormat::Avif,
             gps_decimals: 2,
             timezone: None,
+            tag_model: None,
         }
     }
 }

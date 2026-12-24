@@ -98,6 +98,7 @@ fn document_from_bytes(bytes: Vec<u8>, settings: &Settings) -> Result<Document> 
         places: None,
         text: &NO_TEXT,
         faces: &NO_FACES,
+        tagger: &NO_TAGS,
     };
     ImageConvert.run(&mut doc, &context)?;
     Ok(doc)
@@ -114,6 +115,7 @@ fn apply_recognition_and_redaction(
         places: None,
         text,
         faces,
+        tagger: &NO_TAGS,
     };
     OcrText.run(doc, &context)?;
     FaceDetection.run(doc, &context)?;
@@ -299,8 +301,7 @@ fn default_run_writes_thumbnails() -> Result<()> {
         root,
         &settings,
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &faces,
+        &services(&NO_TEXT, &faces),
     )?;
     assert_eq!(report.processed, 1);
     assert_eq!(report.failed, 0);
@@ -319,8 +320,7 @@ fn default_run_writes_thumbnails() -> Result<()> {
         root,
         &settings,
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &NO_FACES,
+        &services(&NO_TEXT, &NO_FACES),
     )?;
     assert_eq!(report.processed, 1);
     assert_eq!(report.without_thumbnails, 0);
@@ -336,6 +336,7 @@ fn default_run_writes_thumbnails() -> Result<()> {
         places: None,
         text: &NO_TEXT,
         faces: &NO_FACES,
+        tagger: &NO_TAGS,
     };
     OcrText.run(&mut doc, &context)?;
     FaceDetection.run(&mut doc, &context)?;
@@ -392,7 +393,12 @@ fn regions_pixelated_rest_unchanged() -> Result<()> {
             ..self::settings(no_redact)
         };
         let mut ignore = |_: &PhotoOutcome| {};
-        run_with(dir.path(), &settings, &mut ignore, &text, &face_finder)?;
+        run_with(
+            dir.path(),
+            &settings,
+            &mut ignore,
+            &services(&text, &face_finder),
+        )?;
         [16, 32, 64]
             .iter()
             .map(|size| {
@@ -424,8 +430,7 @@ fn failure_yields_json_without_thumbnails() -> Result<()> {
         root,
         &settings,
         &mut |outcome| outcomes.push(outcome.clone()),
-        &NO_TEXT,
-        &FailingFaces,
+        &services(&NO_TEXT, &FailingFaces),
     )?;
     assert_eq!(report.processed, 1);
     assert_eq!(report.failed, 0);
@@ -475,6 +480,7 @@ fn failure_yields_json_without_thumbnails() -> Result<()> {
         skipped: 0,
         failed: 0,
         without_thumbnails: 1,
+        notices: Vec::new(),
     };
     assert_eq!(report, report_text);
     assert_eq!(
@@ -487,8 +493,7 @@ fn failure_yields_json_without_thumbnails() -> Result<()> {
         root,
         &settings,
         &mut |outcome| messages.extend(outcome.message.clone()),
-        &FailingText,
-        &NO_FACES,
+        &services(&FailingText, &NO_FACES),
     )?;
     assert_eq!(messages.len(), 1);
     assert!(messages[0].contains("text recognition was undetermined"));
@@ -501,6 +506,7 @@ fn failure_yields_json_without_thumbnails() -> Result<()> {
         places: None,
         text: &NO_TEXT,
         faces: &failing,
+        tagger: &NO_TAGS,
     };
     FaceDetection.run(&mut doc, &context)?;
     assert!(matches!(
@@ -572,6 +578,7 @@ fn no_redact_keeps_image() -> Result<()> {
         places: None,
         text: &NO_TEXT,
         faces: &faces,
+        tagger: &NO_TAGS,
     };
     FaceDetection.run(&mut doc, &context)?;
     PrivacyRedact.run(&mut doc, &context)?;
@@ -587,8 +594,7 @@ fn no_redact_keeps_image() -> Result<()> {
         root,
         &settings,
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &FixedFaces(vec![face]),
+        &services(&NO_TEXT, &FixedFaces(vec![face])),
     )?;
     assert_eq!(report.processed, 1);
     assert_eq!(report.without_thumbnails, 0);
@@ -612,8 +618,7 @@ fn no_unredacted_file_is_written() -> Result<()> {
         root,
         &settings,
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &faces,
+        &services(&NO_TEXT, &faces),
     )?;
     assert_eq!(report.processed, 1);
     assert_eq!(report.failed, 0);
@@ -650,8 +655,7 @@ fn earlier_thumbnails_are_removed() -> Result<()> {
         root,
         &no_redact_settings,
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &NO_FACES,
+        &services(&NO_TEXT, &NO_FACES),
     )?;
     let web = root.join("web");
     assert!(web.join("photo.png.16.jpg").is_file());
@@ -663,8 +667,7 @@ fn earlier_thumbnails_are_removed() -> Result<()> {
         root,
         &redacted_settings,
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &faces,
+        &services(&NO_TEXT, &faces),
     )?;
     assert_eq!(report.processed, 1);
     assert_eq!(report.without_thumbnails, 0);
@@ -681,8 +684,7 @@ fn earlier_thumbnails_are_removed() -> Result<()> {
         root,
         &no_redact_settings,
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &NO_FACES,
+        &services(&NO_TEXT, &NO_FACES),
     )?;
     let web = root.join("web");
     assert!(web.join("photo.png.16.jpg").is_file());
@@ -690,8 +692,7 @@ fn earlier_thumbnails_are_removed() -> Result<()> {
         root,
         &settings(false),
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &FailingFaces,
+        &services(&NO_TEXT, &FailingFaces),
     )?;
     assert_eq!(report.processed, 1);
     assert_eq!(report.without_thumbnails, 1);
@@ -707,9 +708,19 @@ fn earlier_thumbnails_are_removed() -> Result<()> {
     fs::write(&remnant, b"image")?;
     fs::write(&other, b"json")?;
     let mut ignore = |_: &PhotoOutcome| {};
-    run_with(root, &no_redact_settings, &mut ignore, &NO_TEXT, &NO_FACES)?;
+    run_with(
+        root,
+        &no_redact_settings,
+        &mut ignore,
+        &services(&NO_TEXT, &NO_FACES),
+    )?;
     assert!(remnant.exists() && other.exists());
-    run_with(root, &settings(false), &mut ignore, &NO_TEXT, &NO_FACES)?;
+    run_with(
+        root,
+        &settings(false),
+        &mut ignore,
+        &services(&NO_TEXT, &NO_FACES),
+    )?;
     assert!(!remnant.exists() && other.exists());
     Ok(())
 }
@@ -739,8 +750,7 @@ fn model_failure_does_not_stop_run() -> Result<()> {
         root,
         &settings(false),
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &FailOnWidth { width: 16 },
+        &services(&NO_TEXT, &FailOnWidth { width: 16 }),
     )?;
     assert_eq!(report.processed, 2);
     assert_eq!(report.failed, 0);
@@ -769,12 +779,22 @@ fn repeat_gives_same_result() -> Result<()> {
     let dir = tempdir()?;
     let root = dir.path();
     fs::write(root.join("photo.png"), &bytes)?;
-    let first_report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &text, &faces)?;
+    let first_report = run_with(
+        root,
+        &settings,
+        &mut |_: &PhotoOutcome| {},
+        &services(&text, &faces),
+    )?;
     assert_eq!(first_report.processed, 1);
     let mut first_value = read_json(&root.join("web/photo.png.json"))?;
     let first_thumb = thumbnail_file(&first_value)?;
     let first_bytes = fs::read(root.join("web").join(&first_thumb))?;
-    let second_report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &text, &faces)?;
+    let second_report = run_with(
+        root,
+        &settings,
+        &mut |_: &PhotoOutcome| {},
+        &services(&text, &faces),
+    )?;
     assert_eq!(second_report, first_report);
     let mut second_value = read_json(&root.join("web/photo.png.json"))?;
     assert_eq!(thumbnail_file(&second_value)?, first_thumb);
@@ -872,8 +892,7 @@ fn parallel_model_runs_are_limited() -> Result<()> {
         root,
         &settings(false),
         &mut |_: &PhotoOutcome| {},
-        &text,
-        &faces,
+        &services(&text, &faces),
     )?;
     assert_eq!(report.processed, count);
     assert_eq!(report.failed, 0);
@@ -924,8 +943,7 @@ fn schema_version_stays_one() -> Result<()> {
         root,
         &settings(false),
         &mut |_: &PhotoOutcome| {},
-        &NO_TEXT,
-        &NO_FACES,
+        &services(&NO_TEXT, &NO_FACES),
     )?;
     let value = read_json(&root.join("web/photo.png.json"))?;
     assert_eq!(value["schema_version"], 1);

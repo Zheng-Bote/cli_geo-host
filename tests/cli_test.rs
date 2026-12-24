@@ -28,7 +28,14 @@ fn summary_and_exit_codes() -> Result<()> {
     assert!(ok_stdout.contains("processed: 2"), "{ok_stdout}");
     assert!(ok_stdout.contains("skipped: 2"), "{ok_stdout}");
     assert!(ok_stdout.contains("failed: 0"), "{ok_stdout}");
-    assert!(stderr_text(&ok).is_empty());
+    let ok_stderr = stderr_text(&ok);
+    assert!(
+        ok_stderr.is_empty()
+            || (ok_stderr.lines().count() == 1
+                && ok_stderr.contains("tag model unavailable")
+                && ok_stderr.contains("tools/fetch-tag-model.sh")),
+        "{ok_stderr}"
+    );
 
     let fail_dir = tempdir()?;
     let fail_root = fail_dir.path();

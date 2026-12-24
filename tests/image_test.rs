@@ -76,6 +76,7 @@ fn orientation_applied_once() -> Result<()> {
         places: None,
         text: &NO_TEXT,
         faces: &NO_FACES,
+        tagger: &NO_TAGS,
     };
     for (relative, expected_format) in [
         ("formats/apollo11-rot90.jpg", ImageFormat::Jpeg),
@@ -171,6 +172,7 @@ fn transparent_png_is_flattened_on_white() -> Result<()> {
         places: None,
         text: &NO_TEXT,
         faces: &NO_FACES,
+        tagger: &NO_TAGS,
     };
     let bytes = fs::read(fixture_path("formats/apollo11-alpha.png"))?;
     let reader = image::ImageReader::with_format(Cursor::new(&bytes), image::ImageFormat::Png);
@@ -204,6 +206,7 @@ fn icc_converted_to_srgb() -> Result<()> {
         places: None,
         text: &NO_TEXT,
         faces: &NO_FACES,
+        tagger: &NO_TAGS,
     };
     let bytes = fs::read(fixture_path("formats/apollo11-icc.png"))?;
     let reader = image::ImageReader::with_format(Cursor::new(&bytes), image::ImageFormat::Png);

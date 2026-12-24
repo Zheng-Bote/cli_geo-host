@@ -3,15 +3,19 @@ use super::geocoder::{Geocoder, HttpTransport};
 use super::names::{self, NameError};
 use super::order::STAGE_ORDER;
 use super::output::{self, OutputError, WebState};
+use super::tag_model;
 use crate::model::{
     Document, ModelError, PlaceRecord, RecordError, Settings, StageId, SCHEMA_VERSION,
 };
+use crate::stages::ai_tagging::AiTagging;
 use crate::stages::countryflag::CountryFlag;
 use crate::stages::face_detection::FaceDetection;
 use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
 use crate::stages::metadata::Metadata;
 use crate::stages::ocr_text::OcrText;
-use crate::stages::ports::{FaceFinder, PlaceService, Stage, StageContext, StageError, TextReader};
+use crate::stages::ports::{
+    FaceFinder, PlaceService, Stage, StageContext, StageError, Tagger, TextReader,
+};
 use crate::stages::privacy_redact::PrivacyRedact;
 use crate::stages::reversegeo::ReverseGeo;
 use crate::stages::thumbnail::Thumbnail;
@@ -76,12 +80,13 @@ pub struct PhotoOutcome {
 }
 
 /// Counts of a completed run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RunReport {
     pub processed: usize,
     pub skipped: usize,
     pub failed: usize,
     pub without_thumbnails: usize,
+    pub notices: Vec<String>,
 }
 
 impl std::fmt::Display for RunReport {
@@ -259,14 +264,36 @@ struct PhotoTarget {
     name: String,
 }
 
+/// Caller-supplied recognition implementations for one run.
+pub struct Services<'a> {
+    pub text: &'a dyn TextReader,
+    pub faces: &'a dyn FaceFinder,
+    pub tagger: &'a dyn Tagger,
+}
+
 /// Runs the pipeline on one input path, reporting each finished photo to `on_photo`.
 pub fn run<F>(input: &Path, settings: &Settings, on_photo: &mut F) -> Result<RunReport, RunError>
 where
     F: FnMut(&PhotoOutcome),
 {
+    let discovery = discover::discover(input, settings.recursive)?;
     let text = LazyTextReader::new();
     let faces = LazyFaceFinder::new();
-    run_with(input, settings, on_photo, &text, &faces)
+    let (tagger, notice) = if discovery.photos.is_empty() {
+        (tag_model::unavailable("tag model was not loaded"), None)
+    } else {
+        tag_model::load(settings)
+    };
+    let services = Services {
+        text: &text,
+        faces: &faces,
+        tagger: &*tagger,
+    };
+    let mut report = run_discovered(discovery, settings, on_photo, &services)?;
+    if let Some(notice) = notice {
+        report.notices.push(notice);
+    }
+    Ok(report)
 }
 
 /// Runs the pipeline like [`run`] with caller-supplied recognition implementations.
@@ -274,13 +301,24 @@ pub fn run_with<F>(
     input: &Path,
     settings: &Settings,
     on_photo: &mut F,
-    text: &dyn TextReader,
-    faces: &dyn FaceFinder,
+    services: &Services<'_>,
 ) -> Result<RunReport, RunError>
 where
     F: FnMut(&PhotoOutcome),
 {
     let discovery = discover::discover(input, settings.recursive)?;
+    run_discovered(discovery, settings, on_photo, services)
+}
+
+fn run_discovered<F>(
+    discovery: discover::Discovery,
+    settings: &Settings,
+    on_photo: &mut F,
+    services: &Services<'_>,
+) -> Result<RunReport, RunError>
+where
+    F: FnMut(&PhotoOutcome),
+{
     let skipped = discovery.skipped;
     let photos = discovery.photos;
     let mut processed = 0usize;
@@ -307,6 +345,7 @@ where
             skipped,
             failed,
             without_thumbnails: 0,
+            notices: Vec::new(),
         });
     }
     let photo_count = photos.len();
@@ -348,7 +387,7 @@ where
                 let Some(path) = next else {
                     break;
                 };
-                let outcome = process_photo(&path, settings, budgets, places, slots, text, faces);
+                let outcome = process_photo(&path, settings, budgets, places, slots, services);
                 if sender.send(outcome).is_err() {
                     break;
                 }
@@ -381,6 +420,7 @@ where
         skipped,
         failed,
         without_thumbnails,
+        notices: Vec::new(),
     })
 }
 
@@ -390,11 +430,10 @@ fn process_photo(
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
     slots: &ModelSlots,
-    text: &dyn TextReader,
-    faces: &dyn FaceFinder,
+    services: &Services<'_>,
 ) -> PhotoOutcome {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        process_photo_attempt(path, settings, budgets, places, slots, text, faces)
+        process_photo_attempt(path, settings, budgets, places, slots, services)
     }));
     match result {
         Ok(Ok(message)) => PhotoOutcome {
@@ -431,8 +470,7 @@ fn process_photo_attempt(
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
     slots: &ModelSlots,
-    text: &dyn TextReader,
-    faces: &dyn FaceFinder,
+    services: &Services<'_>,
 ) -> Result<Option<String>, PhotoError> {
     let target = photo_target(path, settings)?;
     output::check_web_dir(&target.web)?;
@@ -451,8 +489,9 @@ fn process_photo_attempt(
     let context = StageContext {
         settings,
         places,
-        text,
-        faces,
+        text: services.text,
+        faces: services.faces,
+        tagger: services.tagger,
     };
     for stage_id in STAGE_ORDER {
         match stage_id {
@@ -463,6 +502,10 @@ fn process_photo_attempt(
             StageId::ImageConvert => ImageConvert.run(&mut doc, &context)?,
             StageId::ReverseGeo => ReverseGeo.run(&mut doc, &context)?,
             StageId::CountryFlag => CountryFlag.run(&mut doc, &context)?,
+            StageId::AiTagging => {
+                let _slot = slots.acquire();
+                AiTagging.run(&mut doc, &context)?;
+            }
             StageId::Timeline => Timeline.run(&mut doc, &context)?,
             StageId::OcrText => {
                 let _slot = slots.acquire();

@@ -20,6 +20,20 @@ pub struct StageContext<'a> {
     pub text: &'a dyn TextReader,
     /// Face detection for this run.
     pub faces: &'a dyn FaceFinder,
+    /// Tag recognition for this run.
+    pub tagger: &'a dyn Tagger,
+}
+
+/// One label returned by a tagger with its probability.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tag {
+    pub label: String,
+    pub confidence: f32,
+}
+
+/// Returns all labels by descending probability; ties keep label list order.
+pub trait Tagger: Sync {
+    fn tags(&self, image: &ImageData) -> Result<Vec<Tag>, VisionError>;
 }
 
 /// One text line read from the working image, in full-image pixels.

@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 /// Version of the JSON schema written into every photo record.
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// Name of the tagging model written into the JSON record.
+pub const TAG_MODEL_NAME: &str = "clip-vit-b32";
+
 /// Publishable representation of one processed photo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PhotoRecord {
@@ -15,6 +18,7 @@ pub struct PhotoRecord {
     pub metadata: MetadataRecord,
     pub location: LocationRecord,
     pub country: CountryRecord,
+    pub tags: TagsRecord,
     pub timeline: TimelineRecord,
     pub text: TextRecord,
     pub faces: CountRecord,
@@ -148,6 +152,31 @@ impl CountryRecord {
             region: None,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TagsRecord {
+    pub status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub items: Vec<TagItem>,
+}
+
+impl TagsRecord {
+    /// Tags section without values and model, for a given status.
+    pub fn empty(status: Status) -> Self {
+        Self {
+            status,
+            model: None,
+            items: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TagItem {
+    pub label: String,
+    pub confidence: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -565,6 +565,7 @@ fn attribution_in_json() -> Result<()> {
         places: Some(&service),
         text: &NO_TEXT,
         faces: &NO_FACES,
+        tagger: &NO_TAGS,
     };
     Metadata.run(&mut doc, &context)?;
     ImageConvert.run(&mut doc, &context)?;

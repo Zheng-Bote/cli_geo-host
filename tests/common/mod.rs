@@ -2,9 +2,10 @@
 
 use anyhow::{anyhow, Context, Result};
 use flagged_thumbs::model::{Document, ImageData, Settings};
+use flagged_thumbs::pipeline::Services;
 use flagged_thumbs::stages::image_convert::ImageConvert;
 use flagged_thumbs::stages::ports::{
-    FaceFinder, Region, Stage, StageContext, TextReader, TextRegion, VisionError,
+    FaceFinder, Region, Stage, StageContext, Tag, Tagger, TextReader, TextRegion, VisionError,
 };
 use serde_json::Value;
 use std::fs;
@@ -33,6 +34,24 @@ impl FaceFinder for NoFaces {
     }
 }
 
+pub struct NoTags;
+
+pub static NO_TAGS: NoTags = NoTags;
+
+impl Tagger for NoTags {
+    fn tags(&self, _image: &ImageData) -> Result<Vec<Tag>, VisionError> {
+        Ok(Vec::new())
+    }
+}
+
+pub fn services<'a>(text: &'a dyn TextReader, faces: &'a dyn FaceFinder) -> Services<'a> {
+    Services {
+        text,
+        faces,
+        tagger: &NO_TAGS,
+    }
+}
+
 pub fn image_data_from_bytes(bytes: Vec<u8>) -> Result<ImageData> {
     let settings = Settings {
         no_redact: true,
@@ -44,6 +63,7 @@ pub fn image_data_from_bytes(bytes: Vec<u8>) -> Result<ImageData> {
         places: None,
         text: &NO_TEXT,
         faces: &NO_FACES,
+        tagger: &NO_TAGS,
     };
     ImageConvert.run(&mut doc, &context)?;
     Ok(doc.display_image()?.clone())
