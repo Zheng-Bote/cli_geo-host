@@ -101,7 +101,7 @@ Es gibt keine neue Option. AC-16 des Kerns (`core-pipeline`: ohne `--no-redact` 
 
 Die Erkennung findet nicht alles. Übersehen werden können insbesondere:
 
-- sehr kleine, stark verdeckte oder ganz abgewandte Gesichter,
+- sehr kleine, stark verdeckte, von der Seite gezeigte oder abgewandte Gesichter,
 - unscharfe oder sehr kleine Kennzeichen,
 - Kennzeichen nur aus Buchstaben oder nur aus Ziffern,
 - zweizeilige Kennzeichen, etwa an Motorrädern, wenn jede Zeile für sich keine Buchstaben und Ziffern mischt.
