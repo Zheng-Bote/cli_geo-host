@@ -7,6 +7,8 @@ touches:
   - Cargo.lock
   - clippy.toml
   - osv-scanner.toml
+  - README.md
+  - CHANGELOG.md
   - src/**
   - tests/**
   - data/**
