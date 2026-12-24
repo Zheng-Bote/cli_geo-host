@@ -46,7 +46,7 @@ Drei Stufen kommen hinzu, an ihrem festen Platz in der Reihenfolge des Kerns: na
 | `privacy-redact` | Bild mit unkenntlichen Gesichtern und Kennzeichen, nur im Speicher |
 
 - **Schwärzung:** grob verpixelt. Die Größe der Blöcke richtet sich nach der geschwärzten Fläche, damit auch ein großes Gesicht aus nur wenigen Blöcken besteht. Feste Blöcke wie im Quellprojekt ließen große Gesichter erkennbar.
-- **Kennzeichen:** Ein erkannter Text gilt als Kennzeichen, wenn er oder ein Teil aus benachbarten Wörtern ohne Leer- und Satzzeichen 3 bis 10 Zeichen lang ist und mindestens einen Buchstaben und eine Ziffer enthält. Im Zweifel wird geschwärzt, auch eine Hausnummer oder Typenbezeichnung.
+- **Kennzeichen:** Ein erkannter Text gilt als Kennzeichen, wenn er ohne Leer- und Satzzeichen 3 bis 10 Zeichen lang ist und mindestens einen Buchstaben und eine Ziffer enthält. In längeren Zeilen gilt das auch für jeden Teil aus benachbarten Wörtern, sofern er keine Kleinbuchstaben enthält; sonst träfe die Regel fast jede Zeile mit einer Zahl, etwa Öffnungszeiten. Im Zweifel wird geschwärzt, auch eine Hausnummer oder Typenbezeichnung.
 - **Texte im JSON:** Erkannte Texte stehen im JSON, bereinigt wie die Metadaten. Texte, die als Kennzeichen gelten, fehlen dort.
 - **Gesichter im JSON:** nur ihre Anzahl, keine Positionen.
 - **`--no-redact`:** verzichtet weiterhin ausdrücklich auf die Schwärzung. Texte und Anzahl der Gesichter stehen trotzdem im JSON.
