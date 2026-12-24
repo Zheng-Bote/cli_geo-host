@@ -207,7 +207,7 @@ Die Entfernung zum gefundenen Ort steht nicht im JSON, weil sie die gerundete La
 4. Der Wert enthält eine Seriennummer aus einem nach Regel 1 verworfenen Feld, sofern sie mindestens vier Zeichen lang ist.
 5. Der Wert enthält eine Zahl, die höchstens 0,01° von der genauen Breite oder Länge des Fotos abweicht und mehr Nachkommastellen hat als eingestellt. Das gilt auch für Dezimalkommas und für Angaben in Grad, Minuten und Sekunden.
 
-Die festen Felder wie `camera_model` durchlaufen die Regeln 2 bis 5 ebenfalls. Je Foto werden höchstens 2000 Tags und 4 MiB XMP gelesen; DTDs und Entitäten in XMP werden nicht aufgelöst.
+Die festen Felder wie `camera_model` durchlaufen die Regeln 2 bis 5 ebenfalls. IPTC und XMP liest die Stufe nur aus JPEG; bei den anderen Formaten bleiben `raw.iptc` und `raw.xmp` leer. Je Foto werden höchstens 2000 Tags und 4 MiB XMP gelesen; DTDs und Entitäten in XMP werden nicht aufgelöst.
 
 ### Aufnahmezeit
 

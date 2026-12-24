@@ -41,7 +41,7 @@ Der Kern ist die erste von drei Stufen. Er übernimmt das Verhalten von sechs Pl
 
 | Stufe der Pipeline | Ergebnis |
 | :--- | :--- |
-| `metadata` | Angaben aus EXIF, IPTC und XMP, bereinigt nach der Verfassung |
+| `metadata` | Angaben aus EXIF, bei JPEG auch aus IPTC und XMP, bereinigt nach der Verfassung |
 | `image-convert` | aufrecht gedrehtes Arbeitsbild aus JPEG, PNG, TIFF, BMP, WebP, HEIC/HEIF oder AVIF |
 | `reversegeo` | Land, Region, Kreis und Ort zu den Koordinaten, zuerst aus eingebetteten Daten, sonst online |
 | `countryflag` | Flaggen-Emoji, Ländername, Kontinent und Weltregion, nur als Daten im JSON |
@@ -94,6 +94,7 @@ Die Verfassung verlangt die Schwärzung als Vorgabe und verbietet den Rückfall 
 - Unveränderte Fotos bei einem weiteren Lauf überspringen; jeder Lauf verarbeitet alle Fotos neu.
 - GIF, RAW-Formate und Videos.
 - Die Zeitzone aus den Koordinaten ableiten.
+- IPTC und XMP aus anderen Formaten als JPEG. EXIF wird dort gelesen, soweit vorhanden; Titel, Stichwörter und XMP `CreateDate` fehlen dann. Das ist ein späteres, eigenes Feature.
 
 ## Akzeptanzkriterien
 
