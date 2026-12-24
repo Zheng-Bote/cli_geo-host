@@ -338,6 +338,8 @@ fn rate_and_reuse() -> Result<()> {
     assert_eq!(value["location"]["place"]["source"], "openstreetmap");
     assert_eq!(value["location"]["place"]["country"], "Old Country");
     assert_eq!(value["location"]["place"]["city"], "Old City");
+    // XX is no assigned code, so the country stays unknown although the place is known.
+    assert_eq!(value["country"]["status"], "undetermined");
 
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();

@@ -56,7 +56,7 @@ Schlägt Schritt 1 oder 2 fehl, entfernt die Pipeline die alten Ausgaben und zä
 ### Threads und Speicher
 
 - Arbeitsthreads: so viele, wie `available_parallelism` meldet, höchstens einer je Foto.
-- Gleichzeitig sind höchstens 150 Megapixel in Arbeit. Ein Thread wartet, bis sein Foto in dieses Budget passt. Die Umsetzung misst den Spitzenverbrauch mit Fotos von 12 und 48 Megapixeln; über 3 GiB wird das Budget gesenkt.
+- Gleichzeitig sind höchstens 150 Megapixel in Arbeit und zusammen höchstens 512 MiB Originaldateien im Speicher. Ein Thread wartet, bis sein Foto in dieses Budget passt. Die Umsetzung misst den Spitzenverbrauch mit Fotos von 12 und 48 Megapixeln; über 3 GiB wird das Budget gesenkt.
 - Fotos werden nach Pfad sortiert verteilt. Meldungen erscheinen in der Reihenfolge der Fertigstellung.
 
 ## Schnittstellen
@@ -129,6 +129,7 @@ pub trait PlaceService: Sync {
   "processed_at": "2026-12-24T12:00:00Z",
   "file": { "name": "IMG_1.jpg", "format": "jpeg", "size_bytes": 3145728, "width": 4000, "height": 3000 },
   "metadata": {
+    "status": "found",
     "camera_make": "Beispiel",
     "camera_model": "Modell 1",
     "raw": { "exif": {}, "iptc": {}, "xmp": {} }
@@ -146,6 +147,7 @@ pub trait PlaceService: Sync {
       "country_code": "DE",
       "country": "Germany",
       "region": "Bavaria",
+      "county": "Upper Bavaria",
       "city": "Munich",
       "local_country": "Deutschland",
       "local_region": "Bayern",

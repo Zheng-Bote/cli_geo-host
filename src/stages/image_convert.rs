@@ -91,6 +91,34 @@ pub fn preflight(bytes: &[u8]) -> Result<Preflight, ImageConvertError> {
     }
 }
 
+/// Tells AVIF and HEIC by the brands of the `ftyp` box. Videos and some raw formats use the same
+/// container with other brands and are no photos.
+fn heif_format(bytes: &[u8]) -> Option<ImageFormat> {
+    if bytes.get(4..8)? != b"ftyp" {
+        return None;
+    }
+    let size = u32::from_be_bytes(*bytes.first_chunk::<4>()?);
+    let end = usize::try_from(size).ok()?.min(bytes.len());
+    let major = bytes.get(8..)?.first_chunk::<4>()?;
+    // The version number between the major and the compatible brands is no brand.
+    let (compatible, _) = bytes.get(16..end).unwrap_or_default().as_chunks::<4>();
+    let mut brands = std::iter::once(major).chain(compatible);
+    if brands
+        .clone()
+        .any(|brand| matches!(brand, b"avif" | b"avis" | b"avio"))
+    {
+        return Some(ImageFormat::Avif);
+    }
+    brands
+        .any(|brand| {
+            matches!(
+                brand,
+                b"heic" | b"heix" | b"heim" | b"heis" | b"hevc" | b"mif1" | b"msf1"
+            )
+        })
+        .then_some(ImageFormat::Heic)
+}
+
 /// Detects an allowed format from magic bytes only.
 pub fn detect_format(bytes: &[u8]) -> Result<ImageFormat, ImageConvertError> {
     if bytes.is_empty() {
@@ -117,11 +145,8 @@ pub fn detect_format(bytes: &[u8]) -> Result<ImageFormat, ImageConvertError> {
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return Ok(ImageFormat::Webp);
     }
-    if oxideav_avif::probe(bytes) {
-        return Ok(ImageFormat::Avif);
-    }
-    if heic_rs::io::looks_like_heif(bytes) {
-        return Ok(ImageFormat::Heic);
+    if let Some(format) = heif_format(bytes) {
+        return Ok(format);
     }
     Err(ImageConvertError::UnsupportedFormat)
 }

@@ -30,6 +30,8 @@ use thiserror::Error;
 pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 /// Maximum pixels being decoded or held at the same time.
 pub const PIXEL_BUDGET: u64 = 150_000_000;
+/// Maximum size of all original files held in memory at the same time.
+const FILE_BUDGET: u64 = MAX_FILE_BYTES;
 const MAX_OLD_JSON_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -113,28 +115,32 @@ enum PhotoError {
 
 #[derive(Debug, Error)]
 enum BudgetError {
-    #[error("photo needs {pixels} pixels, more than the budget of {limit}")]
-    TooLarge { pixels: u64, limit: u64 },
+    #[error("photo needs {amount} pixels or bytes, more than the budget of {limit}")]
+    TooLarge { amount: u64, limit: u64 },
 }
 
-struct PixelBudget {
+/// Limits what all threads hold together. A thread takes from the file budget first and from the
+/// pixel budget second; whoever has both never waits, so the threads cannot block each other.
+struct Budget {
+    limit: u64,
     used: Mutex<u64>,
     ready: Condvar,
 }
 
-impl PixelBudget {
-    fn new() -> Self {
+impl Budget {
+    fn new(limit: u64) -> Self {
         Self {
+            limit,
             used: Mutex::new(0),
             ready: Condvar::new(),
         }
     }
 
-    fn acquire(&self, pixels: u64) -> Result<BudgetGuard<'_>, BudgetError> {
-        if pixels > PIXEL_BUDGET {
+    fn acquire(&self, amount: u64) -> Result<BudgetGuard<'_>, BudgetError> {
+        if amount > self.limit {
             return Err(BudgetError::TooLarge {
-                pixels,
-                limit: PIXEL_BUDGET,
+                amount,
+                limit: self.limit,
             });
         }
         let mut used = self
@@ -142,12 +148,12 @@ impl PixelBudget {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         loop {
-            let next = used.saturating_add(pixels);
-            if next <= PIXEL_BUDGET {
+            let next = used.saturating_add(amount);
+            if next <= self.limit {
                 *used = next;
                 return Ok(BudgetGuard {
                     budget: self,
-                    pixels,
+                    amount,
                 });
             }
             used = self
@@ -159,8 +165,8 @@ impl PixelBudget {
 }
 
 struct BudgetGuard<'a> {
-    budget: &'a PixelBudget,
-    pixels: u64,
+    budget: &'a Budget,
+    amount: u64,
 }
 
 impl Drop for BudgetGuard<'_> {
@@ -170,9 +176,14 @@ impl Drop for BudgetGuard<'_> {
             .used
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *used = used.saturating_sub(self.pixels);
+        *used = used.saturating_sub(self.amount);
         self.budget.ready.notify_all();
     }
+}
+
+struct Budgets {
+    files: Budget,
+    pixels: Budget,
 }
 
 struct PhotoTarget {
@@ -226,7 +237,10 @@ where
         Some(Geocoder::new(endpoint, transport))
     };
     let queue = Mutex::new(VecDeque::from(photos));
-    let budget = PixelBudget::new();
+    let budgets = Budgets {
+        files: Budget::new(FILE_BUDGET),
+        pixels: Budget::new(PIXEL_BUDGET),
+    };
     let (sender, receiver) = mpsc::channel();
 
     let outcomes = std::thread::scope(|scope| {
@@ -236,7 +250,7 @@ where
         for _ in 0..workers {
             let sender = sender.clone();
             let queue = &queue;
-            let budget = &budget;
+            let budgets = &budgets;
             scope.spawn(move || loop {
                 let next = {
                     let mut queue = queue
@@ -247,7 +261,7 @@ where
                 let Some(path) = next else {
                     break;
                 };
-                let outcome = process_photo(&path, settings, budget, places);
+                let outcome = process_photo(&path, settings, budgets, places);
                 if sender.send(outcome).is_err() {
                     break;
                 }
@@ -279,11 +293,11 @@ where
 fn process_photo(
     path: &Path,
     settings: &Settings,
-    budget: &PixelBudget,
+    budgets: &Budgets,
     places: Option<&dyn PlaceService>,
 ) -> PhotoOutcome {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        process_photo_attempt(path, settings, budget, places)
+        process_photo_attempt(path, settings, budgets, places)
     }));
     match result {
         Ok(Ok(())) => PhotoOutcome {
@@ -317,14 +331,18 @@ fn process_photo(
 fn process_photo_attempt(
     path: &Path,
     settings: &Settings,
-    budget: &PixelBudget,
+    budgets: &Budgets,
     places: Option<&dyn PlaceService>,
 ) -> Result<(), PhotoError> {
     let target = photo_target(path, settings)?;
     output::check_web_dir(&target.web)?;
+    let len = fs::metadata(path)
+        .map_err(|source| PhotoError::Read { source })?
+        .len();
+    let _file_guard = budgets.files.acquire(len.min(MAX_FILE_BYTES))?;
     let bytes = read_limited(path)?;
     let preflight = image_convert::preflight(&bytes)?;
-    let _budget_guard = budget.acquire(preflight.pixels())?;
+    let _budget_guard = budgets.pixels.acquire(preflight.pixels())?;
     let modified_at = fs::metadata(path)
         .ok()
         .and_then(|metadata| metadata.modified().ok());
@@ -457,15 +475,20 @@ fn apply_previous_place(doc: &mut Document, previous: Option<&PreviousPlace>) {
     let Some((latitude, longitude)) = doc.exact_coordinates() else {
         return;
     };
-    if rounded_hundredths(latitude) == rounded_hundredths(previous.latitude)
-        && rounded_hundredths(longitude) == rounded_hundredths(previous.longitude)
+    if is_rounded_from(previous.latitude, latitude)
+        && is_rounded_from(previous.longitude, longitude)
     {
         doc.set_previous_place(previous.place.clone());
     }
 }
 
-fn rounded_hundredths(value: f64) -> i64 {
-    (value * 100.0).round() as i64
+/// Whether `published` is `exact` rounded to two or more decimal places. Rounding the published
+/// value once more could end in the neighbouring hundredth.
+fn is_rounded_from(published: f64, exact: f64) -> bool {
+    (2..=6).any(|decimals| {
+        let factor = 10f64.powi(decimals);
+        ((exact * factor).round() / factor - published).abs() < 1e-9
+    })
 }
 
 fn cleanup_failed_outputs(path: &Path) {
@@ -485,5 +508,33 @@ fn panic_message(payload: Box<dyn Any + Send>) -> String {
         message.clone()
     } else {
         "unknown panic".to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn earlier_place_is_found_for_any_number_of_decimals() {
+        for published in [48.13, 48.135, 48.1349] {
+            assert!(is_rounded_from(published, 48.1349), "{published}");
+        }
+        assert!(!is_rounded_from(48.14, 48.1349));
+        assert!(!is_rounded_from(48.1, 48.1349));
+    }
+
+    #[test]
+    fn budget_is_returned_and_waits() {
+        let budget = Budget::new(10);
+        assert!(budget.acquire(11).is_err());
+        let first = budget.acquire(8);
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| budget.acquire(5).is_ok());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            assert!(!waiting.is_finished());
+            drop(first);
+            assert!(waiting.join().unwrap_or(false));
+        });
     }
 }

@@ -267,7 +267,7 @@ impl<'a> Gazetteer<'a> {
         let dlon = if cos_min <= 1e-6 {
             360.0
         } else {
-            (max_km / (111.32 * cos_min)).min(360.0)
+            (max_km / (111.0 * cos_min)).min(360.0)
         };
         let row_min = ((lat_min + 90.0).floor() as i64).clamp(0, GRID_LAT as i64 - 1);
         let row_max = ((lat_max + 90.0).floor() as i64).clamp(0, GRID_LAT as i64 - 1);

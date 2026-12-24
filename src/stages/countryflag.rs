@@ -89,10 +89,11 @@ impl Stage for CountryFlag {
                 region: Some(info.region.to_owned()),
             }
         } else {
-            CountryRecord::empty(Status::Found)
+            CountryRecord::empty(Status::Undetermined)
         };
+        let undetermined = record.status == Status::Undetermined;
         doc.set_country(record);
-        if status == Status::Undetermined {
+        if undetermined {
             doc.add_warning(
                 StageId::CountryFlag,
                 "place_unavailable",

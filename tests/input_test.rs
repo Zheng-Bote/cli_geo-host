@@ -225,3 +225,21 @@ fn web_in_path_and_linked_photo() -> Result<()> {
     }
     Ok(())
 }
+
+// core-pipeline AC-13: videos and raw files in the container of HEIC are skipped, not failed
+#[test]
+fn videos_are_skipped() -> Result<()> {
+    let dir = tempdir()?;
+    for (name, brand) in [("a.mp4", b"mp42"), ("b.mov", b"qt  "), ("c.cr3", b"crx ")] {
+        let mut bytes = vec![0, 0, 0, 20];
+        bytes.extend_from_slice(b"ftyp");
+        bytes.extend_from_slice(brand);
+        bytes.extend_from_slice(b"\0\0\0\0isom");
+        fs::write(dir.path().join(name), bytes)?;
+    }
+    let out = run_cli(&["--offline".to_owned(), path_arg(dir.path())?])?;
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
+    let single = run_cli(&["--offline".to_owned(), path_arg(&dir.path().join("a.mp4"))?])?;
+    assert_eq!(single.status.code(), Some(2));
+    Ok(())
+}

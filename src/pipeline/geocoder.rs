@@ -14,6 +14,7 @@ pub const MIN_REQUEST_INTERVAL: Duration = Duration::from_secs(1);
 pub const MAX_REQUESTS: usize = 500;
 /// Maximum response body size (1 MiB).
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const MAX_NAME_CHARS: usize = 200;
 
 /// Failure of one HTTP transport call.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -315,7 +316,11 @@ fn parse_response(body: &str) -> Result<Option<ServicePlace>, PlaceError> {
 fn string_field(map: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
     let value = map.get(key)?;
     let text = value.as_str()?.trim();
-    if text.is_empty() {
+    // The answer is not trusted; no place has a name like this.
+    if text.is_empty()
+        || text.chars().count() > MAX_NAME_CHARS
+        || text.chars().any(char::is_control)
+    {
         None
     } else {
         Some(text.to_owned())

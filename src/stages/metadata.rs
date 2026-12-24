@@ -32,15 +32,16 @@ struct RawEntry {
 }
 
 struct Cleanup<'a> {
+    /// In lower case.
     serials: &'a [String],
     coords: Option<(f64, f64)>,
     gps_decimals: u8,
 }
 
 #[derive(Debug, Default)]
-struct JpegMetadata {
-    xmp_packets: Vec<Vec<u8>>,
-    photoshop_payloads: Vec<Vec<u8>>,
+struct JpegMetadata<'a> {
+    xmp_packets: Vec<&'a [u8]>,
+    photoshop_payloads: Vec<&'a [u8]>,
     warnings: Vec<(String, String)>,
 }
 
@@ -132,14 +133,11 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
                 let name = field.tag.to_string();
                 // Without location access, phones still write a GPS block with only a date.
                 has_gps |= matches!(field.tag, Tag::GPSLatitude | Tag::GPSLongitude);
-                if exif_entries.len() >= MAX_TAGS {
-                    limit_hit = true;
-                    continue;
-                }
-                exif_entries.push(RawEntry {
+                let entry = RawEntry {
                     key: name,
                     value: exif_raw_value(field),
-                });
+                };
+                push_entry(&mut exif_entries, entry, &mut limit_hit);
             }
             camera_make_raw = exif_ascii_field(&exif_data, Tag::Make);
             camera_model_raw = exif_ascii_field(&exif_data, Tag::Model);
@@ -208,7 +206,7 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
         }
     }
 
-    let total_xmp: usize = jpeg.xmp_packets.iter().map(Vec::len).sum();
+    let total_xmp: usize = jpeg.xmp_packets.iter().map(|packet| packet.len()).sum();
     let mut xmp_entries = Vec::new();
     if total_xmp > MAX_XMP_BYTES {
         push_warning(&mut warnings, "xmp_limit", "XMP data exceeds 4 MiB");
@@ -224,13 +222,13 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
     let mut serials = Vec::new();
     for entries in [&exif_entries, &iptc_entries, &xmp_entries] {
         for entry in entries {
-            if !entry.key.to_ascii_lowercase().contains("serial") {
+            if !holds_serial(&entry.key) {
                 continue;
             }
             if let RawValue::Text(text) = &entry.value {
                 let serial = text.trim();
                 if serial.chars().count() >= MIN_SERIAL_CHARS {
-                    serials.push(serial.to_owned());
+                    serials.push(serial.to_lowercase());
                 }
             }
         }
@@ -320,7 +318,10 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
 }
 
 fn push_warning(warnings: &mut Vec<(String, String)>, code: &str, message: &str) {
-    warnings.push((code.to_owned(), message.to_owned()));
+    // A crafted file could repeat the same defect a million times.
+    if !warnings.iter().any(|(c, m)| c == code && m == message) {
+        warnings.push((code.to_owned(), message.to_owned()));
+    }
 }
 
 fn camera_cleanup(value: Option<String>, cleanup: &Cleanup<'_>) -> Option<String> {
@@ -468,7 +469,7 @@ fn extract_altitude(exif_data: &exif::Exif) -> Result<Option<f64>, ()> {
     Ok(Some(altitude.round()))
 }
 
-fn mark_jpeg_malformed(result: &mut JpegMetadata) {
+fn mark_jpeg_malformed(result: &mut JpegMetadata<'_>) {
     push_warning(
         &mut result.warnings,
         "jpeg_metadata",
@@ -476,7 +477,7 @@ fn mark_jpeg_malformed(result: &mut JpegMetadata) {
     );
 }
 
-fn scan_jpeg(bytes: &[u8]) -> JpegMetadata {
+fn scan_jpeg(bytes: &[u8]) -> JpegMetadata<'_> {
     let mut result = JpegMetadata::default();
     if bytes.len() < 2 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
         return result;
@@ -527,12 +528,12 @@ fn scan_jpeg(bytes: &[u8]) -> JpegMetadata {
                 match marker {
                     0xE1 => {
                         if let Some(packet) = data.strip_prefix(XMP_HEADER) {
-                            result.xmp_packets.push(packet.to_vec());
+                            result.xmp_packets.push(packet);
                         }
                     }
                     0xED => {
                         if let Some(payload) = data.strip_prefix(PHOTOSHOP_HEADER) {
-                            result.photoshop_payloads.push(payload.to_vec());
+                            result.photoshop_payloads.push(payload);
                         }
                     }
                     _ => {}
@@ -704,7 +705,7 @@ impl XmpError {
 }
 
 fn parse_xmp_packets(
-    packets: &[Vec<u8>],
+    packets: &[&[u8]],
     entries: &mut Vec<RawEntry>,
     limit_hit: &mut bool,
     warnings: &mut Vec<(String, String)>,
@@ -722,13 +723,9 @@ fn parse_xmp_packets(
                 if create_date.is_none() {
                     create_date = parsed.create_date;
                 }
-                let remaining = MAX_TAGS.saturating_sub(entries.len());
-                let mut parsed_entries = parsed.entries;
-                if parsed_entries.len() > remaining {
-                    *limit_hit = true;
-                    parsed_entries.truncate(remaining);
+                for entry in parsed.entries {
+                    push_entry(entries, entry, limit_hit);
                 }
-                entries.append(&mut parsed_entries);
             }
             Err(error) => push_warning(warnings, error.code, error.message),
         }
@@ -830,11 +827,17 @@ fn local_xmp_name(key: &str) -> &str {
 }
 
 fn push_entry(entries: &mut Vec<RawEntry>, entry: RawEntry, truncated: &mut bool) {
-    if entries.len() >= MAX_TAGS {
+    // Serial numbers are still needed to clean the other values; they are never published.
+    if entries.len() >= MAX_TAGS && !holds_serial(&entry.key) {
         *truncated = true;
     } else {
         entries.push(entry);
     }
+}
+
+fn holds_serial(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("serial") || lower.contains("makernote")
 }
 
 fn finalize_text(
@@ -864,6 +867,7 @@ fn name_is_dropped(name: &str) -> bool {
 }
 
 fn contains_serial(value: &str, list: &[String]) -> bool {
+    let value = value.to_lowercase();
     list.iter().any(|serial| value.contains(serial.as_str()))
 }
 
@@ -889,13 +893,19 @@ fn sanitize_text(value: &str, cleanup: &Cleanup<'_>) -> Option<String> {
 }
 
 fn contains_absolute_path(value: &str) -> bool {
-    if value.starts_with("//") || contains_file_url(value) {
+    if contains_file_url(value) {
         return true;
     }
     let bytes = value.as_bytes();
     for (index, &byte) in bytes.iter().enumerate() {
-        if byte == b'\\' && index + 1 < bytes.len() && bytes[index + 1] == b'\\' {
-            return true;
+        if byte == b'\\' {
+            let boundary = index == 0 || is_path_boundary(bytes[index - 1]);
+            let next = bytes.get(index + 1);
+            if next == Some(&b'\\')
+                || boundary && next.is_some_and(|next| !next.is_ascii_whitespace())
+            {
+                return true;
+            }
         }
         if byte.is_ascii_alphabetic()
             && index + 2 < bytes.len()
@@ -911,7 +921,8 @@ fn contains_absolute_path(value: &str) -> bool {
             let previous_ok = index == 0 || is_path_boundary(bytes[index - 1]);
             let next_ok = index + 1 < bytes.len()
                 && !bytes[index + 1].is_ascii_whitespace()
-                && bytes[index + 1] != b'/';
+                // The scheme of a web address, not a network path.
+                && !(bytes[index + 1] == b'/' && index > 0 && bytes[index - 1] == b':');
             if previous_ok && next_ok {
                 return true;
             }
@@ -1011,26 +1022,31 @@ fn reveals_coordinates(value: &str, latitude: f64, longitude: f64, gps_decimals:
             .iter()
             .any(|token| token.decimals > usize::from(gps_decimals) && hit(token.value))
     };
-    let tokens = number_tokens(value);
-    if too_precise(&tokens) || too_precise(&number_tokens(&value.replace(',', "."))) {
-        return true;
-    }
     let whole = |token: &NumberToken| token.decimals == 0;
     let sixtieth = |token: &NumberToken| (0.0..60.0).contains(&token.value);
-    let minutes = tokens.windows(2).any(|part| {
-        whole(&part[0])
-            && part[1].decimals > 0
-            && sixtieth(&part[1])
-            && hit(part[0].value.abs() + part[1].value / 60.0)
-    });
-    let seconds = tokens.windows(3).any(|part| {
-        whole(&part[0])
-            && whole(&part[1])
-            && sixtieth(&part[1])
-            && sixtieth(&part[2])
-            && hit(part[0].value.abs() + part[1].value / 60.0 + part[2].value / 3600.0)
-    });
-    minutes || seconds
+    // A whole minute is about 0.017 degrees, which is finer than one decimal place.
+    let fine_minute = |token: &NumberToken| token.decimals > 0 || gps_decimals < 2;
+    let sexagesimal = |tokens: &[NumberToken]| {
+        tokens.windows(2).any(|part| {
+            whole(&part[0])
+                && fine_minute(&part[1])
+                && sixtieth(&part[1])
+                && hit(part[0].value.abs() + part[1].value / 60.0)
+        }) || tokens.windows(3).any(|part| {
+            whole(&part[0])
+                && whole(&part[1])
+                && sixtieth(&part[1])
+                && sixtieth(&part[2])
+                && hit(part[0].value.abs() + part[1].value / 60.0 + part[2].value / 3600.0)
+        })
+    };
+    // A comma separates two numbers or is a decimal comma; both readings are checked.
+    [
+        number_tokens(value),
+        number_tokens(&value.replace(',', ".")),
+    ]
+    .iter()
+    .any(|tokens| too_precise(tokens) || sexagesimal(tokens))
 }
 
 fn insert_entries(
@@ -1080,7 +1096,7 @@ mod tests {
     use super::*;
 
     fn clean(value: &str) -> Option<String> {
-        let serials = ["SN-4711".to_owned()];
+        let serials = ["sn-4711".to_owned()];
         let cleanup = Cleanup {
             serials: &serials,
             coords: Some((48.137_29, -11.575_49)),
@@ -1097,6 +1113,7 @@ mod tests {
             "48,13729 / 11,57549",
             "48.137",
             "48,8.2374N",
+            "48\u{b0} 8,2374' N",
             "48\u{b0} 8' 14.24\" N",
         ] {
             assert_eq!(clean(value), None, "{value}");
@@ -1114,6 +1131,9 @@ mod tests {
             "D:\\x",
             "\\\\host\\x",
             "file:x",
+            "no. sn-4711",
+            "in //host/x",
+            "at \\Users\\x",
         ] {
             assert_eq!(clean(value), None, "{value}");
         }
@@ -1148,5 +1168,40 @@ mod tests {
         assert_eq!(xmp_texts("<a><b></a>"), None);
         let deep = "<a>".repeat(100_000);
         assert_eq!(xmp_texts(&deep), None);
+    }
+
+    #[test]
+    fn whole_minutes_reveal_more_than_one_decimal() {
+        for (gps_decimals, kept) in [(1, false), (2, true)] {
+            let cleanup = Cleanup {
+                serials: &[],
+                coords: Some((48.137_29, 11.575_49)),
+                gps_decimals,
+            };
+            assert_eq!(sanitize_text("48\u{b0} 8' N", &cleanup).is_some(), kept);
+        }
+    }
+
+    #[test]
+    fn repeated_defects_give_one_warning_and_serials_survive_the_limit() {
+        let mut jpeg = vec![0xFF, 0xD8];
+        for _ in 0..1000 {
+            jpeg.extend_from_slice(&[0xFF, 0xED, 0, 16]);
+            jpeg.extend_from_slice(PHOTOSHOP_HEADER);
+        }
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        assert_eq!(extract(&jpeg, 2).warnings.len(), 1);
+
+        let mut entries = Vec::new();
+        let mut truncated = false;
+        for key in std::iter::repeat_n("Title", MAX_TAGS + 1).chain(["BodySerialNumber"]) {
+            let entry = RawEntry {
+                key: key.to_owned(),
+                value: RawValue::Binary,
+            };
+            push_entry(&mut entries, entry, &mut truncated);
+        }
+        assert!(truncated);
+        assert_eq!(entries.len(), MAX_TAGS + 1);
     }
 }
