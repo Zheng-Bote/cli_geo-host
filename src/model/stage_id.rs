@@ -18,6 +18,8 @@ pub enum StageId {
     Duplicate,
     #[serde(rename = "timeline")]
     Timeline,
+    #[serde(rename = "weather-enrich")]
+    WeatherEnrich,
     #[serde(rename = "ocr-text")]
     OcrText,
     #[serde(rename = "face-detection")]
@@ -39,6 +41,7 @@ impl StageId {
             StageId::AiTagging => "ai-tagging",
             StageId::Duplicate => "duplicate",
             StageId::Timeline => "timeline",
+            StageId::WeatherEnrich => "weather-enrich",
             StageId::OcrText => "ocr-text",
             StageId::FaceDetection => "face-detection",
             StageId::PrivacyRedact => "privacy-redact",

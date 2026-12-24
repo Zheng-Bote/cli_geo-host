@@ -45,6 +45,7 @@ pub struct Settings {
     pub gps_decimals: u8,
     pub timezone: Option<String>,
     pub tag_model: Option<PathBuf>,
+    pub weather: bool,
 }
 
 impl Default for Settings {
@@ -59,6 +60,7 @@ impl Default for Settings {
             gps_decimals: 2,
             timezone: None,
             tag_model: None,
+            weather: false,
         }
     }
 }

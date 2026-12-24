@@ -49,6 +49,7 @@ pub fn services<'a>(text: &'a dyn TextReader, faces: &'a dyn FaceFinder) -> Serv
         text,
         faces,
         tagger: &NO_TAGS,
+        weather: None,
     }
 }
 
@@ -64,6 +65,7 @@ pub fn image_data_from_bytes(bytes: Vec<u8>) -> Result<ImageData> {
         text: &NO_TEXT,
         faces: &NO_FACES,
         tagger: &NO_TAGS,
+        weather: None,
     };
     ImageConvert.run(&mut doc, &context)?;
     Ok(doc.display_image()?.clone())

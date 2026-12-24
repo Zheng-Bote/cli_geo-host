@@ -14,3 +14,4 @@ pub mod reversegeo;
 pub mod thumbnail;
 pub mod timeline;
 pub mod vision;
+pub mod weather_enrich;

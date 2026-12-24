@@ -3,11 +3,13 @@
 pub mod discover;
 pub mod duplicates;
 pub mod geocoder;
+pub mod http;
 pub mod names;
 pub mod order;
 pub mod output;
 pub mod run;
 pub mod tag_model;
+pub mod weather;
 
 pub use order::STAGE_ORDER;
 pub use run::{

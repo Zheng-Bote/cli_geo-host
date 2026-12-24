@@ -56,6 +56,7 @@ fn run_tagging(tagger: &dyn Tagger, settings: &Settings) -> Result<serde_json::V
         text: &NO_TEXT,
         faces: &NO_FACES,
         tagger: &NO_TAGS,
+        weather: None,
     };
     ImageConvert.run(&mut doc, &convert)?;
     let context = StageContext {
@@ -64,6 +65,7 @@ fn run_tagging(tagger: &dyn Tagger, settings: &Settings) -> Result<serde_json::V
         text: &NO_TEXT,
         faces: &NO_FACES,
         tagger,
+        weather: None,
     };
     AiTagging.run(&mut doc, &context)?;
     let record = doc.photo_record(jiff::Timestamp::now())?;

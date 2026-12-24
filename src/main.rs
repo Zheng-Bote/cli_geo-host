@@ -19,6 +19,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if settings.weather && settings.offline {
+        eprintln!("flagged_thumbs: --offline takes precedence over --weather");
+    }
     let mut on_photo = |outcome: &pipeline::PhotoOutcome| {
         if let Some(message) = &outcome.message {
             eprintln!("{message}");

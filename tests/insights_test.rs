@@ -4,7 +4,7 @@ use anyhow::{anyhow, Result};
 use common::*;
 use flagged_thumbs::model::{ImageData, Region, Settings, ThumbnailFormat, SCHEMA_VERSION};
 use flagged_thumbs::pipeline::{
-    run_with, PhotoOutcome, PhotoStatus, Services, MAX_PARALLEL_MODEL_RUNS,
+    run_with, PhotoOutcome, PhotoStatus, Services, MAX_PARALLEL_MODEL_RUNS, STAGE_ORDER,
 };
 use flagged_thumbs::stages::ports::{FaceFinder, Tag, Tagger, TextReader, TextRegion, VisionError};
 use serde_json::Value;
@@ -91,6 +91,30 @@ impl Tagger for CountingTags {
     }
 }
 
+// photo-insights AC-17: all twelve stages run in the fixed source order
+#[test]
+fn all_stages_in_source_order() -> Result<()> {
+    let names: Vec<&str> = STAGE_ORDER.iter().map(|stage| stage.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "metadata",
+            "image-convert",
+            "reversegeo",
+            "countryflag",
+            "ai-tagging",
+            "duplicate",
+            "timeline",
+            "weather-enrich",
+            "ocr-text",
+            "face-detection",
+            "privacy-redact",
+            "thumbnail",
+        ]
+    );
+    Ok(())
+}
+
 // photo-insights AC-18: tagging shares the model run limit with text and face recognition
 #[test]
 fn tagging_shares_the_model_limit() -> Result<()> {
@@ -120,6 +144,7 @@ fn tagging_shares_the_model_limit() -> Result<()> {
         text: &text,
         faces: &faces,
         tagger: &tags,
+        weather: None,
     };
     let report = run_with(root, &settings(), &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, count);
@@ -156,7 +181,7 @@ impl Tagger for SingleTag {
     }
 }
 
-// photo-insights AC-20: the JSON schema version stays one when tags are added
+// photo-insights AC-20: the JSON schema version stays one with tags, duplicates and weather
 #[test]
 fn schema_version_stays_one() -> Result<()> {
     assert_eq!(SCHEMA_VERSION, 1);
@@ -168,12 +193,25 @@ fn schema_version_stays_one() -> Result<()> {
         text: &NO_TEXT,
         faces: &NO_FACES,
         tagger: &SingleTag,
+        weather: None,
     };
     let report = run_with(root, &settings(), &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
     assert_eq!(report.failed, 0);
     let value = read_json(&root.join("web/photo.png.json"))?;
     assert_eq!(value["schema_version"], 1);
+    let duplicates = value["duplicates"]
+        .as_object()
+        .ok_or_else(|| anyhow!("duplicates is not an object"))?;
+    assert!(duplicates.contains_key("status"));
+    assert!(duplicates.contains_key("items"));
+    let weather = value["weather"]
+        .as_object()
+        .ok_or_else(|| anyhow!("weather is not an object"))?;
+    assert_eq!(
+        weather.get("status").and_then(|value| value.as_str()),
+        Some("disabled")
+    );
     let tags = value["tags"]
         .as_object()
         .ok_or_else(|| anyhow!("tags is not an object"))?;

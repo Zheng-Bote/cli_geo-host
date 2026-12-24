@@ -22,6 +22,7 @@ fn stage_order_is_fixed() -> Result<()> {
             StageId::AiTagging,
             StageId::Duplicate,
             StageId::Timeline,
+            StageId::WeatherEnrich,
             StageId::OcrText,
             StageId::FaceDetection,
             StageId::PrivacyRedact,

@@ -1,7 +1,8 @@
 use super::record::{
     CountRecord, CountryRecord, DuplicatesRecord, FileRecord, GeneratorRecord, LocationRecord,
     MetadataRecord, PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord, RedactionStatus,
-    TagsRecord, TextRecord, ThumbnailItem, ThumbnailsRecord, TimelineRecord, SCHEMA_VERSION,
+    TagsRecord, TextRecord, ThumbnailItem, ThumbnailsRecord, TimelineRecord, WeatherRecord,
+    WeatherStatus, SCHEMA_VERSION,
 };
 use super::{Fingerprint, ImageFormat, Settings, StageId, Status, ThumbnailFormat, Warning};
 use image::GenericImageView;
@@ -253,6 +254,8 @@ pub struct Document {
     duplicates: DuplicatesRecord,
     fingerprint: Option<Fingerprint>,
     timeline: TimelineRecord,
+    weather: WeatherRecord,
+    previous_weather: Option<WeatherRecord>,
     text_status: Status,
     text_items: Vec<String>,
     plate_status: Status,
@@ -307,6 +310,8 @@ impl Document {
             duplicates: DuplicatesRecord::empty(Status::Undetermined),
             fingerprint: None,
             timeline: TimelineRecord::empty(Status::Undetermined),
+            weather: WeatherRecord::empty(WeatherStatus::Undetermined),
+            previous_weather: None,
             text_status: Status::Undetermined,
             text_items: Vec::new(),
             plate_status: Status::Undetermined,
@@ -434,6 +439,11 @@ impl Document {
         &self.timeline
     }
 
+    /// Weather result of the weather-enrich stage.
+    pub fn weather(&self) -> &WeatherRecord {
+        &self.weather
+    }
+
     /// Raw EXIF DateTimeOriginal value.
     pub fn exif_date_time_original(&self) -> Option<&str> {
         self.exif_date_time_original.as_deref()
@@ -512,6 +522,11 @@ impl Document {
     /// Previous service place passed in by the pipeline, if it matches this run.
     pub(crate) fn previous_place(&self) -> Option<&PlaceRecord> {
         self.previous_place.as_ref()
+    }
+
+    /// Previous service weather passed in by the pipeline, if coordinates match.
+    pub(crate) fn previous_weather(&self) -> Option<&WeatherRecord> {
+        self.previous_weather.as_ref()
     }
 
     /// The only way to obtain an image for thumbnails. With redaction enabled
@@ -630,6 +645,15 @@ impl Document {
         self.timeline = timeline;
     }
 
+    pub(crate) fn set_weather(&mut self, weather: WeatherRecord) {
+        self.weather = weather;
+    }
+
+    /// Stores previous weather for the weather-enrich stage.
+    pub fn set_previous_weather(&mut self, weather: WeatherRecord) {
+        self.previous_weather = Some(weather);
+    }
+
     pub(crate) fn set_raw_times(&mut self, times: RawTimeData) {
         self.exif_date_time_original = times.exif_date_time_original;
         self.exif_offset_time_original = times.exif_offset_time_original;
@@ -732,6 +756,7 @@ impl Document {
             tags: self.tags.clone(),
             duplicates: self.duplicates.clone(),
             timeline: self.timeline.clone(),
+            weather: self.weather.clone(),
             text: TextRecord {
                 status: self.text_status,
                 items: self.text_items.clone(),

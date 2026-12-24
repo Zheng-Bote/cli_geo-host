@@ -1,12 +1,17 @@
 use super::discover::{self, DiscoverError, InputMode};
 use super::duplicates;
-use super::geocoder::{Geocoder, HttpTransport};
+use super::geocoder::Geocoder;
+use super::http::HttpTransport;
 use super::names::{self, NameError};
 use super::order::STAGE_ORDER;
 use super::output::{self, OutputError, WebState};
 use super::tag_model;
+use super::weather::{
+    parse_humidity, parse_precipitation, parse_temperature, parse_wmo_code, OpenMeteo,
+};
 use crate::model::{
-    Document, Fingerprint, ModelError, PlaceRecord, RecordError, Settings, StageId, SCHEMA_VERSION,
+    Document, Fingerprint, ModelError, PlaceRecord, RecordError, Settings, StageId, WeatherRecord,
+    SCHEMA_VERSION, WEATHER_SOURCE,
 };
 use crate::stages::ai_tagging::AiTagging;
 use crate::stages::countryflag::CountryFlag;
@@ -16,13 +21,17 @@ use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
 use crate::stages::metadata::Metadata;
 use crate::stages::ocr_text::OcrText;
 use crate::stages::ports::{
-    FaceFinder, PlaceService, Stage, StageContext, StageError, Tagger, TextReader,
+    FaceFinder, PlaceService, Stage, StageContext, StageError, Tagger, TextReader, Weather,
+    WeatherService,
 };
 use crate::stages::privacy_redact::PrivacyRedact;
 use crate::stages::reversegeo::ReverseGeo;
 use crate::stages::thumbnail::Thumbnail;
 use crate::stages::timeline::Timeline;
 use crate::stages::vision::{LazyFaceFinder, LazyTextReader};
+use crate::stages::weather_enrich::{
+    has_measurement, record_from_weather, WeatherEnrich, NIGHT_EMOJI,
+};
 use jiff::Timestamp;
 use serde::Deserialize;
 use std::any::Any;
@@ -50,6 +59,8 @@ pub const MAX_PARALLEL_MODEL_RUNS: usize = 4;
 struct OldRecord {
     schema_version: u32,
     location: OldLocation,
+    #[serde(default)]
+    weather: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -59,10 +70,11 @@ struct OldLocation {
     place: PlaceRecord,
 }
 
-struct PreviousPlace {
+struct Previous {
     latitude: f64,
     longitude: f64,
-    place: PlaceRecord,
+    place: Option<PlaceRecord>,
+    weather: Option<WeatherRecord>,
 }
 
 /// Final status of one discovered photo.
@@ -276,6 +288,7 @@ pub struct Services<'a> {
     pub text: &'a dyn TextReader,
     pub faces: &'a dyn FaceFinder,
     pub tagger: &'a dyn Tagger,
+    pub weather: Option<&'a dyn WeatherService>,
 }
 
 /// Runs the pipeline on one input path, reporting each finished photo to `on_photo`.
@@ -295,6 +308,7 @@ where
         text: &text,
         faces: &faces,
         tagger: &*tagger,
+        weather: None,
     };
     let mut report = run_discovered(input, discovery, settings, on_photo, &services)?;
     if let Some(notice) = notice {
@@ -372,6 +386,20 @@ where
         let endpoint = settings.geocoder_url.clone();
         Some(Geocoder::new(endpoint, transport))
     };
+    let open_meteo = if settings.weather && !settings.offline && services.weather.is_none() {
+        Some(OpenMeteo::new(HttpTransport::new()))
+    } else {
+        None
+    };
+    let weather: Option<&dyn WeatherService> = if settings.weather && !settings.offline {
+        services.weather.or_else(|| {
+            open_meteo
+                .as_ref()
+                .map(|service| service as &dyn WeatherService)
+        })
+    } else {
+        None
+    };
     let queue = Mutex::new(VecDeque::from(photos));
     let budgets = Budgets {
         files: Budget::new(FILE_BUDGET),
@@ -399,7 +427,8 @@ where
                 let Some(path) = next else {
                     break;
                 };
-                let finished = process_photo(&path, settings, budgets, places, slots, services);
+                let finished =
+                    process_photo(&path, settings, budgets, places, weather, slots, services);
                 if sender.send(finished).is_err() {
                     break;
                 }
@@ -489,11 +518,12 @@ fn process_photo(
     settings: &Settings,
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
+    weather: Option<&dyn WeatherService>,
     slots: &ModelSlots,
     services: &Services<'_>,
 ) -> FinishedPhoto {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        process_photo_attempt(path, settings, budgets, places, slots, services)
+        process_photo_attempt(path, settings, budgets, places, weather, slots, services)
     }));
     match result {
         Ok(Ok((message, fingerprint))) => FinishedPhoto {
@@ -538,6 +568,7 @@ fn process_photo_attempt(
     settings: &Settings,
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
+    weather: Option<&dyn WeatherService>,
     slots: &ModelSlots,
     services: &Services<'_>,
 ) -> Result<(Option<String>, Option<Fingerprint>), PhotoError> {
@@ -554,19 +585,20 @@ fn process_photo_attempt(
         .ok()
         .and_then(|metadata| metadata.modified().ok());
     let mut doc = Document::new(target.name.clone(), bytes, modified_at, settings.clone());
-    let previous = read_previous_place(&target.web, &target.name, settings);
+    let previous = read_previous(&target.web, &target.name, settings);
     let context = StageContext {
         settings,
         places,
         text: services.text,
         faces: services.faces,
         tagger: services.tagger,
+        weather,
     };
     for stage_id in STAGE_ORDER {
         match stage_id {
             StageId::Metadata => {
                 Metadata.run(&mut doc, &context)?;
-                apply_previous_place(&mut doc, previous.as_ref());
+                apply_previous(&mut doc, previous.as_ref());
             }
             StageId::ImageConvert => ImageConvert.run(&mut doc, &context)?,
             StageId::ReverseGeo => ReverseGeo.run(&mut doc, &context)?,
@@ -577,6 +609,7 @@ fn process_photo_attempt(
             }
             StageId::Duplicate => Duplicate.run(&mut doc, &context)?,
             StageId::Timeline => Timeline.run(&mut doc, &context)?,
+            StageId::WeatherEnrich => WeatherEnrich.run(&mut doc, &context)?,
             StageId::OcrText => {
                 let _slot = slots.acquire();
                 OcrText.run(&mut doc, &context)?;
@@ -667,7 +700,7 @@ fn read_limited(path: &Path) -> Result<Vec<u8>, PhotoError> {
     Ok(bytes)
 }
 
-fn read_previous_place(web: &Path, name: &str, settings: &Settings) -> Option<PreviousPlace> {
+fn read_previous(web: &Path, name: &str, settings: &Settings) -> Option<Previous> {
     if settings.gps_decimals < 2 {
         return None;
     }
@@ -689,9 +722,6 @@ fn read_previous_place(web: &Path, name: &str, settings: &Settings) -> Option<Pr
     if record.schema_version != SCHEMA_VERSION {
         return None;
     }
-    if record.location.place.source.as_deref() != Some("openstreetmap") {
-        return None;
-    }
     let latitude = record.location.latitude?;
     let longitude = record.location.longitude?;
     if !latitude.is_finite()
@@ -701,14 +731,49 @@ fn read_previous_place(web: &Path, name: &str, settings: &Settings) -> Option<Pr
     {
         return None;
     }
-    Some(PreviousPlace {
+    let place = if record.location.place.source.as_deref() == Some("openstreetmap") {
+        Some(record.location.place)
+    } else {
+        None
+    };
+    let weather = if settings.weather && !settings.offline {
+        record.weather.as_ref().and_then(parse_previous_weather)
+    } else {
+        None
+    };
+    if place.is_none() && weather.is_none() {
+        return None;
+    }
+    Some(Previous {
         latitude,
         longitude,
-        place: record.location.place,
+        place,
+        weather,
     })
 }
 
-fn apply_previous_place(doc: &mut Document, previous: Option<&PreviousPlace>) {
+fn parse_previous_weather(value: &serde_json::Value) -> Option<WeatherRecord> {
+    let object = value.as_object()?;
+    if object.get("status").and_then(serde_json::Value::as_str) != Some("found") {
+        return None;
+    }
+    if object.get("source").and_then(serde_json::Value::as_str) != Some(WEATHER_SOURCE) {
+        return None;
+    }
+    let hour = object.get("hour").and_then(serde_json::Value::as_str)?;
+    // The record does not name day or night, but a clear night is the only one with a moon.
+    let is_night = object.get("emoji").and_then(serde_json::Value::as_str) == Some(NIGHT_EMOJI);
+    let weather = Weather {
+        temperature_c: object.get("temperature_c").and_then(parse_temperature),
+        wmo_code: object.get("wmo_code").and_then(parse_wmo_code),
+        humidity_percent: object.get("humidity_percent").and_then(parse_humidity),
+        precipitation_mm: object.get("precipitation_mm").and_then(parse_precipitation),
+        is_day: is_night.then_some(false),
+    };
+    has_measurement(&weather).then(|| record_from_weather(hour, weather))
+}
+
+fn apply_previous(doc: &mut Document, previous: Option<&Previous>) {
     let Some(previous) = previous else {
         return;
     };
@@ -718,7 +783,12 @@ fn apply_previous_place(doc: &mut Document, previous: Option<&PreviousPlace>) {
     if is_rounded_from(previous.latitude, latitude)
         && is_rounded_from(previous.longitude, longitude)
     {
-        doc.set_previous_place(previous.place.clone());
+        if let Some(place) = &previous.place {
+            doc.set_previous_place(place.clone());
+        }
+        if let Some(weather) = &previous.weather {
+            doc.set_previous_weather(weather.clone());
+        }
     }
 }
 
