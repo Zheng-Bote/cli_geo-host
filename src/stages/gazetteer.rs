@@ -417,7 +417,7 @@ impl<'a> Place<'a> {
 mod tests {
     use super::*;
 
-    // geonames-gazetteer AC-8: the reader rejects a file with an unknown format version, a wrong magic or a wrong length
+    // the reader rejects a file with an unknown format version, a wrong magic or a wrong length
     #[test]
     fn test_ac8_rejects_unknown_version() {
         assert!(Gazetteer::parse(PLACES).is_ok(), "embedded data must parse");
