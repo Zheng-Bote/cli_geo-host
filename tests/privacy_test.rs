@@ -31,9 +31,16 @@ fn no_thumbnail_without_no_redact() -> Result<()> {
         let warnings = value["warnings"]
             .as_array()
             .ok_or_else(|| anyhow::anyhow!("warnings is not an array"))?;
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|warning| warning["code"] == "redaction_unavailable")
+                .count(),
+            1
+        );
         assert!(warnings
             .iter()
-            .any(|warning| warning["code"] == "redaction_unavailable"));
+            .any(|warning| warning["stage"] == "thumbnail"));
     }
     let stderr = stderr_text(&out);
     assert_eq!(
@@ -137,6 +144,10 @@ fn no_paths_serials_or_exact_coordinates() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
@@ -215,6 +226,10 @@ fn corrupt_metadata_blocks_do_not_fail() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
@@ -260,5 +275,190 @@ fn gps_block_without_position() -> Result<()> {
     let exif = &value["metadata"]["raw"]["exif"];
     assert!(exif["DateTimeOriginal"].is_string(), "{exif}");
     assert!(exif.get("GPSDateStamp").is_none(), "{exif}");
+    Ok(())
+}
+
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && haystack.len() >= needle.len()
+        && haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
+}
+
+fn assert_no_jpeg_app_segments(bytes: &[u8], file: &str) -> Result<()> {
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
+        return Err(anyhow::anyhow!("{file} is not a JPEG"));
+    }
+    let mut pos = 2usize;
+    while pos < bytes.len() {
+        if bytes.get(pos) != Some(&0xFF) {
+            return Err(anyhow::anyhow!("{file} has a malformed JPEG marker"));
+        }
+        while bytes.get(pos) == Some(&0xFF) {
+            pos += 1;
+        }
+        let marker = *bytes
+            .get(pos)
+            .ok_or_else(|| anyhow::anyhow!("{file} has a truncated JPEG marker"))?;
+        pos += 1;
+        match marker {
+            0xD8 => continue,
+            0xD9 => break,
+            0x01 | 0xD0..=0xD7 => continue,
+            0xDA => break,
+            _ => {
+                let length_bytes = bytes
+                    .get(pos..pos + 2)
+                    .ok_or_else(|| anyhow::anyhow!("{file} has a truncated JPEG segment"))?;
+                let length = usize::from(u16::from_be_bytes([length_bytes[0], length_bytes[1]]));
+                if length < 2 {
+                    return Err(anyhow::anyhow!("{file} has an invalid JPEG segment"));
+                }
+                let end = pos
+                    .checked_add(length)
+                    .ok_or_else(|| anyhow::anyhow!("{file} has an oversized JPEG segment"))?;
+                if end > bytes.len() {
+                    return Err(anyhow::anyhow!("{file} has a truncated JPEG segment"));
+                }
+                assert!(
+                    !(0xE1..=0xEF).contains(&marker),
+                    "{file} contains APP{} segment",
+                    marker - 0xE0
+                );
+                pos = end;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn avif_meta_bytes<'a>(bytes: &'a [u8], file: &str) -> Result<&'a [u8]> {
+    let mut pos = 0usize;
+    while pos + 8 <= bytes.len() {
+        let header = bytes
+            .get(pos..pos + 8)
+            .ok_or_else(|| anyhow::anyhow!("{file} has a truncated box"))?;
+        let size32 = u32::from_be_bytes([header[0], header[1], header[2], header[3]]);
+        let kind = &header[4..8];
+        let (header_len, total) = if size32 == 1 {
+            let extra = bytes
+                .get(pos + 8..pos + 16)
+                .ok_or_else(|| anyhow::anyhow!("{file} has a truncated box"))?;
+            let size64 = u64::from_be_bytes([
+                extra[0], extra[1], extra[2], extra[3], extra[4], extra[5], extra[6], extra[7],
+            ]);
+            let total =
+                usize::try_from(size64).map_err(|_| anyhow::anyhow!("{file} box too large"))?;
+            (16usize, total)
+        } else if size32 == 0 {
+            (8usize, bytes.len() - pos)
+        } else {
+            (8usize, size32 as usize)
+        };
+        if total < header_len || pos + total > bytes.len() {
+            return Err(anyhow::anyhow!("{file} has an invalid box size"));
+        }
+        if kind == b"meta" {
+            return Ok(&bytes[pos + header_len..pos + total]);
+        }
+        pos += total;
+    }
+    Err(anyhow::anyhow!("{file} has no meta box"))
+}
+
+fn assert_no_avif_metadata_items(bytes: &[u8], file: &str) -> Result<()> {
+    let meta = avif_meta_bytes(bytes, file)?;
+    for forbidden in ["Exif", "mime", "rIcc", "prof"] {
+        assert!(
+            !contains_bytes(meta, forbidden.as_bytes()),
+            "{file} meta contains {forbidden}"
+        );
+    }
+    Ok(())
+}
+
+// core-pipeline AC-17: thumbnails carry no EXIF, IPTC, XMP, GPS, ICC or preview metadata
+#[test]
+fn thumbnails_carry_no_metadata() -> Result<()> {
+    let base = fs::read(fixture_path("photos/apollo11.jpg"))?;
+    let metadata = TestMetadata {
+        make: Some("SecretMake".to_owned()),
+        model: Some("SecretModel".to_owned()),
+        description: Some("SecretDescription".to_owned()),
+        software: Some("SecretSoftware".to_owned()),
+        artist: Some("SecretArtist".to_owned()),
+        serial_number: Some("SN-SECRET-123456".to_owned()),
+        maker_note: Some(b"MAKER-SECRET-998877".to_vec()),
+        date_time_original: Some("2026:05:03 14:05:09".to_owned()),
+        offset_time_original: Some("+02:00".to_owned()),
+        gps: Some((48.137_29, 11.575_49)),
+        altitude_m: Some(519.0),
+        xmp: Some(sensitive_xmp()),
+        iptc: vec![
+            (2, 5, b"SecretIptcTitle".to_vec()),
+            (2, 105, b"SecretIptcHeadline".to_vec()),
+            (2, 120, b"SecretIptcCaption".to_vec()),
+        ],
+        ..TestMetadata::default()
+    };
+    let original = jpeg_with_metadata(&base, &metadata)?;
+    let forbidden = [
+        "Exif",
+        "http://ns.adobe.com",
+        "Photoshop",
+        "SecretMake",
+        "SecretModel",
+        "SecretDescription",
+        "SecretSoftware",
+        "SecretArtist",
+        "SN-SECRET-123456",
+        "MAKER-SECRET-998877",
+        "Harmless Title",
+        "Harmless Headline",
+        "SecretIptcTitle",
+        "SecretIptcHeadline",
+        "SecretIptcCaption",
+        "48.13729",
+        "11.57549",
+    ];
+    for format in ["jpeg", "avif"] {
+        let dir = tempdir()?;
+        let root = dir.path();
+        fs::write(root.join("photo.jpg"), &original)?;
+        let out = run_cli(&[
+            "--offline".to_owned(),
+            "--no-redact".to_owned(),
+            "--sizes".to_owned(),
+            "16,32".to_owned(),
+            "--format".to_owned(),
+            format.to_owned(),
+            path_arg(root)?,
+        ])?;
+        assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
+        let web = root.join("web");
+        let value = read_json(&web.join("photo.jpg.json"))?;
+        assert_eq!(value["thumbnails"]["status"], "found", "{format}");
+        let items = value["thumbnails"]["items"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("thumbnails.items is not an array"))?;
+        assert_eq!(items.len(), 2, "{format}");
+        for item in items {
+            let file = item["file"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("thumbnail file is not a string"))?;
+            let bytes = fs::read(web.join(file))?;
+            for value in forbidden {
+                assert!(
+                    !contains_bytes(&bytes, value.as_bytes()),
+                    "{format} {file} contains {value}"
+                );
+            }
+            match format {
+                "jpeg" => assert_no_jpeg_app_segments(&bytes, file)?,
+                _ => assert_no_avif_metadata_items(&bytes, file)?,
+            }
+        }
+    }
     Ok(())
 }

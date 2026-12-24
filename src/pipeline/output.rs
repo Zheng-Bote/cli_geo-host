@@ -172,9 +172,13 @@ pub fn write_atomic(web: &Path, file_name: &str, bytes: &[u8]) -> Result<(), Out
     {
         return Err(OutputError::InvalidName(file_name.to_owned()));
     }
-    let mut temp = Builder::new()
-        .prefix(TEMP_PREFIX)
-        .suffix(TEMP_SUFFIX)
+    let mut builder = Builder::new();
+    builder.prefix(TEMP_PREFIX).suffix(TEMP_SUFFIX);
+    // Temporary files are private by default, but a web server must be able to read the output.
+    // The umask of the user still applies.
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let mut temp = builder
         .tempfile_in(web)
         .map_err(|source| OutputError::TempFile {
             path: web.to_path_buf(),

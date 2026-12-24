@@ -11,6 +11,8 @@ use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
 use crate::stages::metadata::Metadata;
 use crate::stages::ports::{PlaceService, Stage, StageContext, StageError};
 use crate::stages::reversegeo::ReverseGeo;
+use crate::stages::thumbnail::Thumbnail;
+use crate::stages::timeline::Timeline;
 use chrono::Utc;
 use serde::Deserialize;
 use std::any::Any;
@@ -27,7 +29,7 @@ use thiserror::Error;
 /// Maximum input file size (512 MiB).
 pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 /// Maximum pixels being decoded or held at the same time.
-pub const PIXEL_BUDGET: u64 = 200_000_000;
+pub const PIXEL_BUDGET: u64 = 150_000_000;
 const MAX_OLD_JSON_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -338,15 +340,16 @@ fn process_photo_attempt(
             StageId::ImageConvert => ImageConvert.run(&mut doc, &context)?,
             StageId::ReverseGeo => ReverseGeo.run(&mut doc, &context)?,
             StageId::CountryFlag => CountryFlag.run(&mut doc, &context)?,
-            StageId::Timeline | StageId::Thumbnail => doc.mark_not_implemented(stage_id),
+            StageId::Timeline => Timeline.run(&mut doc, &context)?,
+            StageId::Thumbnail => Thumbnail.run(&mut doc, &context)?,
         }
     }
-    if !settings.no_redact {
-        doc.add_warning(
-            StageId::Thumbnail,
-            "redaction_unavailable",
-            "redaction is not available yet; no thumbnails were created",
-        );
+    for thumbnail in doc.thumbnails_mut() {
+        thumbnail.file_name = Some(names::thumbnail_file_name(
+            &target.name,
+            thumbnail.size,
+            thumbnail.format,
+        )?);
     }
     let record = doc.photo_record(Utc::now())?;
     let mut json =

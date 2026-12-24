@@ -8,8 +8,8 @@ mod stage_id;
 mod status;
 mod warning;
 
-pub(crate) use document::RawTimeData;
 pub use document::{DisplayImageError, Document, ImageData, ModelError, RecordError};
+pub(crate) use document::{EncodedThumbnail, RawTimeData};
 pub use format::ImageFormat;
 pub use record::{
     CountryRecord, FileRecord, GeneratorRecord, LocationRecord, MetadataRecord, PhotoRecord,

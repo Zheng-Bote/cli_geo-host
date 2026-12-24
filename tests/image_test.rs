@@ -5,8 +5,10 @@ use common::*;
 use flagged_thumbs::model::{Document, ImageFormat, Settings};
 use flagged_thumbs::stages::image_convert::ImageConvert;
 use flagged_thumbs::stages::ports::{Stage, StageContext};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Cursor;
+use std::path::Path;
 use tempfile::tempdir;
 
 // core-pipeline AC-13: JPEG, PNG, TIFF, BMP, WebP, HEIC and AVIF are detected by content
@@ -32,6 +34,10 @@ fn formats_detected_by_content() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
@@ -48,6 +54,10 @@ fn formats_detected_by_content() -> Result<()> {
     let single = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(&root.join("red.jpg"))?,
     ])?;
     assert_eq!(single.status.code(), Some(2));
@@ -247,5 +257,174 @@ fn icc_converted_to_srgb() -> Result<()> {
         .warnings()
         .iter()
         .any(|warning| warning.code == "icc_unreadable"));
+    Ok(())
+}
+
+fn gradient_png(path: &Path, width: u32, height: u32) -> Result<()> {
+    let mut buffer = image::RgbImage::new(width, height);
+    for (x, y, pixel) in buffer.enumerate_pixels_mut() {
+        let red = if width > 1 {
+            (x * 255 / (width - 1)) as u8
+        } else {
+            40
+        };
+        let green = if height > 1 {
+            (y * 255 / (height - 1)) as u8
+        } else {
+            180
+        };
+        let blue = ((x + y) % 256) as u8;
+        *pixel = image::Rgb([red, green, blue]);
+    }
+    buffer.save(path)?;
+    Ok(())
+}
+
+fn expected_dimensions(width: u32, height: u32, size: u32) -> (u32, u32) {
+    let longest = width.max(height);
+    if longest <= size {
+        return (width, height);
+    }
+    let scaled = |other: u32| {
+        let numerator = u64::from(other) * u64::from(size);
+        let denominator = u64::from(longest);
+        let rounded = (numerator + denominator / 2) / denominator;
+        rounded.clamp(1, u64::from(other)) as u32
+    };
+    if width >= height {
+        (size, scaled(height))
+    } else {
+        (scaled(width), size)
+    }
+}
+
+fn mean_rgb(rgb: &[u8]) -> [f64; 3] {
+    let mut sums = [0u64; 3];
+    let mut count = 0u64;
+    for &pixel in rgb.as_chunks::<3>().0 {
+        for (sum, value) in sums.iter_mut().zip(pixel) {
+            *sum += u64::from(value);
+        }
+        count += 1;
+    }
+    if count == 0 {
+        return [0.0; 3];
+    }
+    let divisor = count as f64;
+    [
+        sums[0] as f64 / divisor,
+        sums[1] as f64 / divisor,
+        sums[2] as f64 / divisor,
+    ]
+}
+
+fn decode_thumbnail(bytes: &[u8], format: &str) -> Result<(u32, u32, Vec<u8>)> {
+    if format == "jpeg" {
+        let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)?.to_rgb8();
+        let (width, height) = image.dimensions();
+        Ok((width, height, image.into_raw()))
+    } else {
+        let options = oxideav_avif::DecodeOptions::default().with_threads(Some(1));
+        let decoded = oxideav_avif::decode_with(bytes, &options)
+            .map_err(|error| anyhow::anyhow!("AVIF decode failed: {error}"))?;
+        let width = decoded.width();
+        let height = decoded.height();
+        let rgba = decoded
+            .try_to_rgba8()
+            .map_err(|error| anyhow::anyhow!("AVIF decode failed: {error}"))?;
+        let mut rgb = Vec::with_capacity((rgba.len() / 4) * 3);
+        for pixel in rgba.as_chunks::<4>().0 {
+            rgb.extend_from_slice(&pixel[..3]);
+        }
+        Ok((width, height, rgb))
+    }
+}
+
+// core-pipeline AC-15: each configured size yields a thumbnail in the chosen format with bounded dimensions and matching content
+#[test]
+fn sizes_and_formats() -> Result<()> {
+    let sizes = [16u32, 128, 512, 1024];
+    let images = [
+        ("wide.png", 200u32, 100u32),
+        ("small.png", 12, 7),
+        ("narrow.png", 200, 1),
+    ];
+    for (format, extension) in [("avif", "avif"), ("jpeg", "jpg")] {
+        let dir = tempdir()?;
+        let root = dir.path();
+        for (name, width, height) in images {
+            gradient_png(&root.join(name), width, height)?;
+        }
+        let out = run_cli(&[
+            "--offline".to_owned(),
+            "--no-redact".to_owned(),
+            "--sizes".to_owned(),
+            "16,128,512,1024".to_owned(),
+            "--format".to_owned(),
+            format.to_owned(),
+            path_arg(root)?,
+        ])?;
+        assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
+        let web = root.join("web");
+        let mut expected_files = BTreeSet::new();
+        for (name, original_width, original_height) in images {
+            let json_name = format!("{name}.json");
+            expected_files.insert(json_name.clone());
+            let value = read_json(&web.join(&json_name))?;
+            assert_eq!(value["thumbnails"]["status"], "found", "{format} {name}");
+            let items = value["thumbnails"]["items"]
+                .as_array()
+                .ok_or_else(|| anyhow::anyhow!("thumbnails.items is not an array"))?;
+            assert_eq!(items.len(), sizes.len(), "{format} {name}");
+            let original = image::open(root.join(name))?.to_rgb8();
+            let original_mean = mean_rgb(original.as_raw());
+            for (item, &size) in items.iter().zip(sizes.iter()) {
+                let expected_label = match size {
+                    128 => "small".to_owned(),
+                    512 => "medium".to_owned(),
+                    1024 => "large".to_owned(),
+                    other => other.to_string(),
+                };
+                assert_eq!(
+                    item["label"].as_str(),
+                    Some(expected_label.as_str()),
+                    "{format} {name}"
+                );
+                assert_eq!(item["format"], format, "{format} {name}");
+                let file = item["file"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("thumbnail file is not a string"))?;
+                assert_eq!(file, format!("{name}.{size}.{extension}"));
+                assert!(web.join(file).is_file(), "{file} missing");
+                expected_files.insert(file.to_owned());
+                let bytes = fs::read(web.join(file))?;
+                let (decoded_width, decoded_height, decoded_rgb) =
+                    decode_thumbnail(&bytes, format)?;
+                let (expected_width, expected_height) =
+                    expected_dimensions(original_width, original_height, size);
+                assert_eq!(
+                    (decoded_width, decoded_height),
+                    (expected_width, expected_height),
+                    "{format} {name} size {size}"
+                );
+                assert_eq!(item["width"], decoded_width, "{format} {name}");
+                assert_eq!(item["height"], decoded_height, "{format} {name}");
+                assert!(decoded_width.max(decoded_height) <= size);
+                assert!(decoded_width >= 1 && decoded_height >= 1);
+                assert!(decoded_width <= original_width);
+                assert!(decoded_height <= original_height);
+                let thumbnail_mean = mean_rgb(&decoded_rgb);
+                for (thumbnail, original) in thumbnail_mean.iter().zip(original_mean.iter()) {
+                    let difference = (*thumbnail - *original).abs();
+                    assert!(
+                        difference <= 30.0,
+                        "{format} {name} size {size} differs by {difference}"
+                    );
+                }
+            }
+        }
+        let expected: Vec<String> = expected_files.into_iter().collect();
+        assert_eq!(list_names(&web)?, expected, "{format}");
+    }
     Ok(())
 }

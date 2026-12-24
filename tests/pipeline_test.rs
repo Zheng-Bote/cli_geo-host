@@ -45,16 +45,22 @@ fn stage_order_is_fixed() -> Result<()> {
     let warnings = value["warnings"]
         .as_array()
         .ok_or_else(|| anyhow!("warnings is not an array"))?;
-    let mut stages = Vec::new();
-    for warning in warnings {
-        if warning["code"] == "not_implemented" {
-            let stage = warning["stage"]
-                .as_str()
-                .ok_or_else(|| anyhow!("warning stage is not a string"))?;
-            stages.push(stage.to_owned());
-        }
-    }
-    assert_eq!(stages, ["timeline", "thumbnail"]);
+    assert!(warnings
+        .iter()
+        .all(|warning| warning["code"] != "not_implemented"));
+    assert_eq!(value["timeline"]["status"], "found");
+    assert!(value["timeline"]["source"].is_string());
+    assert_eq!(value["thumbnails"]["status"], "found");
+    let items = value["thumbnails"]["items"]
+        .as_array()
+        .ok_or_else(|| anyhow!("thumbnails.items is not an array"))?;
+    assert_eq!(items.len(), 2);
+    let labels: Vec<&str> = items
+        .iter()
+        .filter_map(|item| item["label"].as_str())
+        .collect();
+    assert_eq!(labels, ["16", "32"]);
+    assert!(items.iter().all(|item| item["format"] == "jpeg"));
     Ok(())
 }
 

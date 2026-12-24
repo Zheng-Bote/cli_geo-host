@@ -64,6 +64,10 @@ fn all_codes_complete() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));

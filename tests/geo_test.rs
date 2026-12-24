@@ -199,6 +199,10 @@ fn offline_place_without_service() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
@@ -316,6 +320,10 @@ fn rate_and_reuse() -> Result<()> {
     let url = format!("https://127.0.0.1:{port}");
     let out = run_cli(&[
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         "--geocoder-url".to_owned(),
         url,
         path_arg(root)?,
@@ -336,6 +344,10 @@ fn rate_and_reuse() -> Result<()> {
     let accept = spawn_accept_one(listener);
     let out = run_cli(&[
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         "--gps-decimals".to_owned(),
         "1".to_owned(),
         "--geocoder-url".to_owned(),
@@ -359,6 +371,10 @@ fn offline_opens_no_connection() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         "--geocoder-url".to_owned(),
         format!("https://127.0.0.1:{port}"),
         path_arg(&photo)?,
@@ -451,6 +467,10 @@ fn service_errors_leave_place_undetermined() -> Result<()> {
     let accept = spawn_accept_one(listener);
     let out = run_cli(&[
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         "--geocoder-url".to_owned(),
         format!("https://127.0.0.1:{port}"),
         path_arg(root)?,

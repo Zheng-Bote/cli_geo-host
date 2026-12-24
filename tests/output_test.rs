@@ -19,11 +19,12 @@ fn record_is_complete() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16,32".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
     let web = root.join("web");
-    assert_eq!(list_names(&web)?, ["apollo11.png.json"]);
     let value = read_json(&web.join("apollo11.png.json"))?;
     assert_eq!(value["schema_version"], 1);
     assert_eq!(value["generator"]["name"], "flagged_thumbs");
@@ -51,23 +52,51 @@ fn record_is_complete() -> Result<()> {
     assert!(value["metadata"]["raw"]["exif"].is_object());
     assert!(value["metadata"]["raw"]["iptc"].is_object());
     assert!(value["metadata"]["raw"]["xmp"].is_object());
-    assert_eq!(value["timeline"]["status"], "undetermined");
+    assert_eq!(value["timeline"]["status"], "found");
+    assert!(value["timeline"]["source"].is_string());
+    assert!(value["timeline"]["taken_at"].is_string());
+    assert!(matches!(
+        value["timeline"]["precision"].as_str(),
+        Some("second" | "date")
+    ));
     assert_eq!(value["redaction"]["status"], "disabled");
-    assert_eq!(value["thumbnails"]["status"], "undetermined");
+    assert_eq!(value["thumbnails"]["status"], "found");
     let items = value["thumbnails"]["items"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("thumbnails.items is not an array"))?;
-    assert!(items.is_empty());
+    assert_eq!(items.len(), 2);
+    let labels: Vec<&str> = items
+        .iter()
+        .filter_map(|item| item["label"].as_str())
+        .collect();
+    assert_eq!(labels, ["16", "32"]);
+    let mut expected_names = vec!["apollo11.png.json".to_owned()];
+    for item in items {
+        assert_eq!(item["format"], "avif");
+        let file = item["file"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("thumbnail file is not a string"))?;
+        assert!(web.join(file).is_file(), "{file} is missing");
+        let width = item["width"]
+            .as_u64()
+            .ok_or_else(|| anyhow::anyhow!("thumbnail width is not a number"))?;
+        let height = item["height"]
+            .as_u64()
+            .ok_or_else(|| anyhow::anyhow!("thumbnail height is not a number"))?;
+        assert!(width >= 1 && height >= 1);
+        expected_names.push(file.to_owned());
+    }
+    expected_names.sort();
+    assert_eq!(list_names(&web)?, expected_names);
     let warnings = value["warnings"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("warnings is not an array"))?;
-    assert!(!warnings.is_empty());
     for warning in warnings {
         assert!(warning["stage"].is_string());
         assert!(warning["code"].is_string());
         assert!(warning["message"].is_string());
     }
-    assert!(warnings
+    assert!(!warnings
         .iter()
         .any(|warning| warning["code"] == "not_implemented"));
     Ok(())
@@ -109,6 +138,10 @@ fn status_values_are_distinct() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
@@ -144,20 +177,34 @@ fn same_stem_does_not_collide() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16,32".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
     let web = root.join("web");
     assert!(web.join("IMG.jpg.json").is_file());
     assert!(web.join("IMG.heic.json").is_file());
-    assert_eq!(
-        read_json(&web.join("IMG.jpg.json"))?["file"]["name"],
-        "IMG.jpg"
-    );
-    assert_eq!(
-        read_json(&web.join("IMG.heic.json"))?["file"]["name"],
-        "IMG.heic"
-    );
+    for original in ["IMG.jpg", "IMG.heic"] {
+        let value = read_json(&web.join(format!("{original}.json")))?;
+        assert_eq!(value["file"]["name"], original);
+        assert_eq!(value["thumbnails"]["status"], "found");
+        let items = value["thumbnails"]["items"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("thumbnails.items is not an array"))?;
+        assert_eq!(items.len(), 2);
+        for item in items {
+            let file = item["file"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("thumbnail file is not a string"))?;
+            assert!(file.starts_with(&format!("{original}.")), "{file}");
+            assert!(web.join(file).is_file(), "{file} is missing");
+        }
+        for size in [16u32, 32] {
+            let thumb = names::thumbnail_file_name(original, size, ThumbnailFormat::Avif)?;
+            assert!(web.join(&thumb).is_file(), "{thumb} is missing");
+        }
+    }
     assert_eq!(names::json_file_name("IMG.jpg")?, "IMG.jpg.json");
     assert_eq!(names::json_file_name("IMG.heic")?, "IMG.heic.json");
     let thumb_jpg = names::thumbnail_file_name("IMG.jpg", 512, ThumbnailFormat::Avif)?;
@@ -179,6 +226,10 @@ fn originals_unchanged_and_symlink_rejected() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
@@ -192,6 +243,10 @@ fn originals_unchanged_and_symlink_rejected() -> Result<()> {
     let file_web = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(file_root)?,
     ])?;
     assert_eq!(file_web.status.code(), Some(1));
@@ -210,6 +265,10 @@ fn originals_unchanged_and_symlink_rejected() -> Result<()> {
         let linked = run_cli(&[
             "--offline".to_owned(),
             "--no-redact".to_owned(),
+            "--sizes".to_owned(),
+            "16".to_owned(),
+            "--format".to_owned(),
+            "jpeg".to_owned(),
             path_arg(link_root)?,
         ])?;
         assert_eq!(linked.status.code(), Some(1));
@@ -232,10 +291,22 @@ fn killed_run_leaves_no_partial_files() -> Result<()> {
         )?;
     }
     let web = root.join("web");
+    let mut expected_thumbnails = std::collections::BTreeSet::new();
+    for index in 0..60 {
+        expected_thumbnails.insert(format!("{index}.png.16.jpg"));
+    }
     let mut interrupted_while_writing = false;
     for delay in [5u64, 10, 20, 30, 40, 60, 80, 120] {
         let mut child = Command::new(flagged_bin())
-            .args(["--offline".to_owned(), path_arg(root)?])
+            .args([
+                "--offline".to_owned(),
+                "--no-redact".to_owned(),
+                "--sizes".to_owned(),
+                "16".to_owned(),
+                "--format".to_owned(),
+                "jpeg".to_owned(),
+                path_arg(root)?,
+            ])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()?;
@@ -249,10 +320,24 @@ fn killed_run_leaves_no_partial_files() -> Result<()> {
         interrupted_while_writing |= !finished && !names.is_empty();
         for name in names {
             if name.ends_with(".json") {
-                read_json(&web.join(&name))?;
-            } else {
+                let value = read_json(&web.join(&name))?;
+                assert_eq!(value["schema_version"], 1);
+                let items = value["thumbnails"]["items"]
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("thumbnails.items is not an array"))?;
+                assert!(!items.is_empty(), "JSON {name} has no thumbnails");
+                for item in items {
+                    let file = item["file"]
+                        .as_str()
+                        .ok_or_else(|| anyhow::anyhow!("thumbnail file is not a string"))?;
+                    assert!(
+                        web.join(file).is_file(),
+                        "JSON {name} exists without thumbnail {file}"
+                    );
+                }
+            } else if !name.starts_with(".flagged_thumbs-") {
                 assert!(
-                    name.starts_with(".flagged_thumbs-"),
+                    expected_thumbnails.contains(&name),
                     "unexpected final file {name}"
                 );
             }
@@ -275,6 +360,10 @@ fn killed_run_leaves_no_partial_files() -> Result<()> {
     let rerun = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(
@@ -288,6 +377,15 @@ fn killed_run_leaves_no_partial_files() -> Result<()> {
     for index in 0..60 {
         let value = read_json(&web.join(format!("{index}.png.json")))?;
         assert_eq!(value["schema_version"], 1);
+        let items = value["thumbnails"]["items"]
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("thumbnails.items is not an array"))?;
+        assert_eq!(items.len(), 1);
+        let file = items[0]["file"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("thumbnail file is not a string"))?;
+        assert_eq!(file, format!("{index}.png.16.jpg"));
+        assert!(web.join(file).is_file());
     }
     Ok(())
 }
@@ -316,11 +414,16 @@ fn stale_outputs_removed_foreign_kept() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
     let value = read_json(&web.join("apollo11.png.json"))?;
     assert_eq!(value["schema_version"], 1);
+    assert!(web.join("apollo11.png.16.jpg").is_file());
     assert!(!web.join("apollo11.png.512.avif").exists());
     assert!(!web.join("apollo11.png.128.jpg").exists());
     for (name, bytes) in foreign {
@@ -331,12 +434,45 @@ fn stale_outputs_removed_foreign_kept() -> Result<()> {
     let failed = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(failed.status.code(), Some(1));
     assert!(!web.join("apollo11.png.json").exists());
+    assert!(!web.join("apollo11.png.16.jpg").exists());
     for (name, bytes) in foreign {
         assert_eq!(fs::read(web.join(name))?, bytes);
+    }
+    Ok(())
+}
+
+// core-pipeline AC-10: outputs get the same access rights as any other new file of the user
+#[cfg(unix)]
+#[test]
+fn outputs_have_usual_permissions() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir()?;
+    let root = dir.path();
+    copy_fixture("formats/apollo11-icc.png", &root.join("a.png"))?;
+    let out = run_cli(&[
+        "--offline".to_owned(),
+        "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        path_arg(root)?,
+    ])?;
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
+    let usual = root.join("usual");
+    fs::write(&usual, b"")?;
+    let usual = fs::metadata(usual)?.permissions().mode();
+    for name in ["a.png.16.avif", "a.png.json"] {
+        let mode = fs::metadata(root.join("web").join(name))?
+            .permissions()
+            .mode();
+        assert_eq!(mode, usual, "{name}");
     }
     Ok(())
 }

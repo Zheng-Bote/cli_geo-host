@@ -63,6 +63,7 @@ impl ImageData {
 #[derive(Debug, Clone)]
 pub(crate) struct EncodedThumbnail {
     pub label: String,
+    pub size: u32,
     pub width: u32,
     pub height: u32,
     pub format: ThumbnailFormat,
@@ -282,6 +283,11 @@ impl Document {
         &self.country
     }
 
+    /// Timeline result of the timeline stage.
+    pub fn timeline(&self) -> &TimelineRecord {
+        &self.timeline
+    }
+
     /// Raw EXIF DateTimeOriginal value.
     pub fn exif_date_time_original(&self) -> Option<&str> {
         self.exif_date_time_original.as_deref()
@@ -398,6 +404,10 @@ impl Document {
         self.country = country;
     }
 
+    pub(crate) fn set_timeline(&mut self, timeline: TimelineRecord) {
+        self.timeline = timeline;
+    }
+
     pub(crate) fn set_raw_times(&mut self, times: RawTimeData) {
         self.exif_date_time_original = times.exif_date_time_original;
         self.exif_offset_time_original = times.exif_offset_time_original;
@@ -412,6 +422,15 @@ impl Document {
         &self.thumbnails
     }
 
+    pub(crate) fn thumbnails_mut(&mut self) -> &mut [EncodedThumbnail] {
+        &mut self.thumbnails
+    }
+
+    pub(crate) fn set_thumbnails(&mut self, status: Status, thumbnails: Vec<EncodedThumbnail>) {
+        self.thumbnails_status = status;
+        self.thumbnails = thumbnails;
+    }
+
     /// Adds a warning without deduplication.
     pub fn add_warning(
         &mut self,
@@ -420,34 +439,6 @@ impl Document {
         message: impl Into<String>,
     ) {
         self.warnings.push(Warning::new(stage, code, message));
-    }
-
-    /// Marks a stage's output as not implemented without inventing values.
-    pub(crate) fn mark_not_implemented(&mut self, stage: StageId) {
-        if stage == StageId::ImageConvert {
-            return;
-        }
-        match stage {
-            StageId::Metadata => {
-                self.metadata_status = Status::Undetermined;
-            }
-            StageId::ReverseGeo => {
-                self.location_status = Status::Undetermined;
-                self.place = PlaceRecord::empty(Status::Undetermined);
-            }
-            StageId::CountryFlag => {
-                self.country = CountryRecord::empty(Status::Undetermined);
-            }
-            StageId::Timeline => {
-                self.timeline = TimelineRecord::empty(Status::Undetermined);
-            }
-            StageId::Thumbnail => {
-                self.thumbnails_status = Status::Undetermined;
-                self.thumbnails.clear();
-            }
-            StageId::ImageConvert => return,
-        }
-        self.add_warning(stage, "not_implemented", "stage is not implemented yet");
     }
 
     /// Builds the publishable record; exact coordinates are rounded here.

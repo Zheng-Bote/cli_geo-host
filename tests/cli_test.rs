@@ -17,6 +17,10 @@ fn summary_and_exit_codes() -> Result<()> {
     let ok = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(ok_root)?,
     ])?;
     assert_eq!(ok.status.code(), Some(0), "stderr: {}", stderr_text(&ok));
@@ -33,6 +37,10 @@ fn summary_and_exit_codes() -> Result<()> {
     let fail = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(fail_root)?,
     ])?;
     assert_eq!(fail.status.code(), Some(1));
@@ -104,6 +112,10 @@ fn geocoder_url_requires_https() -> Result<()> {
     let valid = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         "--geocoder-url".to_owned(),
         "https://example.test/reverse".to_owned(),
         photo,

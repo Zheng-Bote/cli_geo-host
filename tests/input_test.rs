@@ -16,12 +16,19 @@ fn single_photo_only() -> Result<()> {
     let out = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(&root.join("a.png"))?,
     ])?;
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_text(&out));
     assert!(root.join("web/a.png.json").is_file());
     assert!(!root.join("web/b.jpg.json").exists());
-    assert_eq!(list_names(&root.join("web"))?, ["a.png.json"]);
+    assert_eq!(
+        list_names(&root.join("web"))?,
+        ["a.png.16.jpg", "a.png.json"]
+    );
     Ok(())
 }
 
@@ -48,6 +55,10 @@ fn folder_and_recursive() -> Result<()> {
     let flat = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(root)?,
     ])?;
     assert_eq!(
@@ -66,6 +77,10 @@ fn folder_and_recursive() -> Result<()> {
     let recursive = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         "--recursive".to_owned(),
         path_arg(root)?,
     ])?;
@@ -106,10 +121,20 @@ fn single_equals_folder_and_repeat() -> Result<()> {
     let single_dir = tempdir()?;
     let single_root = single_dir.path();
     fs::create_dir_all(single_root)?;
-    copy_fixture("formats/apollo11.png", &single_root.join("apollo11.png"))?;
+    let single_photo = single_root.join("apollo11.png");
+    copy_fixture("formats/apollo11.png", &single_photo)?;
+    let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&single_photo)?
+        .set_modified(modified)?;
     let single = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(&single_root.join("apollo11.png"))?,
     ])?;
     assert_eq!(
@@ -123,10 +148,19 @@ fn single_equals_folder_and_repeat() -> Result<()> {
     let folder_dir = tempdir()?;
     let folder_root = folder_dir.path();
     fs::create_dir_all(folder_root)?;
-    copy_fixture("formats/apollo11.png", &folder_root.join("apollo11.png"))?;
+    let folder_photo = folder_root.join("apollo11.png");
+    copy_fixture("formats/apollo11.png", &folder_photo)?;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&folder_photo)?
+        .set_modified(modified)?;
     let folder = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(folder_root)?,
     ])?;
     assert_eq!(
@@ -144,6 +178,10 @@ fn single_equals_folder_and_repeat() -> Result<()> {
     let repeat = run_cli(&[
         "--offline".to_owned(),
         "--no-redact".to_owned(),
+        "--sizes".to_owned(),
+        "16".to_owned(),
+        "--format".to_owned(),
+        "jpeg".to_owned(),
         path_arg(folder_root)?,
     ])?;
     assert_eq!(

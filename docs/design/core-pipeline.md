@@ -56,7 +56,7 @@ Schlägt Schritt 1 oder 2 fehl, entfernt die Pipeline die alten Ausgaben und zä
 ### Threads und Speicher
 
 - Arbeitsthreads: so viele, wie `available_parallelism` meldet, höchstens einer je Foto.
-- Gleichzeitig sind höchstens 200 Megapixel in Arbeit. Ein Thread wartet, bis sein Foto in dieses Budget passt. Die Umsetzung misst den Spitzenverbrauch mit Fotos von 12 und 48 Megapixeln; über 3 GiB wird das Budget gesenkt.
+- Gleichzeitig sind höchstens 150 Megapixel in Arbeit. Ein Thread wartet, bis sein Foto in dieses Budget passt. Die Umsetzung misst den Spitzenverbrauch mit Fotos von 12 und 48 Megapixeln; über 3 GiB wird das Budget gesenkt.
 - Fotos werden nach Pfad sortiert verteilt. Meldungen erscheinen in der Reihenfolge der Fertigstellung.
 
 ## Schnittstellen
@@ -186,9 +186,10 @@ pub trait PlaceService: Sync {
 | `location.place` | Namen aus einer einzigen Quelle; fehlende Namen stehen nicht im JSON |
 | `place.source` | `geonames` oder `openstreetmap`; beim Dienst mit `attribution` „© OpenStreetMap contributors“ und `license` „ODbL“ |
 | `country` | Name, Kontinent und Weltregion aus CLDR, unabhängig von der Schreibweise in `place` |
-| `timeline.utc_offset` | fehlt, wenn die Zeitzone unbekannt ist; dann steht `"timezone": "unknown"` |
+| `timeline.utc_offset` | fehlt, wenn die Zeitzone unbekannt ist; dann steht `"timezone": "unknown"`. Stammt der Versatz aus `--timezone`, nennt `timezone` deren Wert |
 | `timeline.precision` | `second` oder `date`; bei `date` enthält `taken_at` nur das Datum |
 | `redaction.status` | `disabled` bei `--no-redact`, sonst in dieser Stufe `unavailable` |
+| `thumbnails.items.label` | `small`, `medium`, `large` für 128, 512 und 1024 px, sonst die Größe als Text |
 | `thumbnails` | bei `unavailable`: `undetermined`, leere Liste und Warnung `redaction_unavailable` |
 | `warnings` | Liste aus `stage`, `code` und `message`, ohne Pfade |
 

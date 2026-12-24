@@ -6,3 +6,5 @@ pub mod image_convert;
 pub mod metadata;
 pub mod ports;
 pub mod reversegeo;
+pub mod thumbnail;
+pub mod timeline;
