@@ -9,6 +9,7 @@
     "docs/adr/0006-inference-runtime.md": "be1bca3757ff0e607fec5d0bd2e9626c7d5c5cf61a4bb4057f8f82456e8e1eeb",
     "docs/adr/0007-detection-models.md": "647aef1034d92bbf6c84c65e8b17cc0cdf923afcdf3493d2ffcfa1efea0371d7",
     "docs/adr/0008-tagging-model.md": "9818b3d4e8103d025c2992d13682ef679864fa2ac9a09de399fca89d83247e15",
-    "docs/adr/0009-weather-service.md": "de80ae6d276937b05bfca00ae4edace3893da43799f87796a71ddb7fd66526f0"
+    "docs/adr/0009-weather-service.md": "de80ae6d276937b05bfca00ae4edace3893da43799f87796a71ddb7fd66526f0",
+    "docs/adr/0010-sha256-crate.md": "c871e2ca91c75f12954fce0fe35944c986db05fd82ba4bb9c8fab9895a081db4"
   }
 }
