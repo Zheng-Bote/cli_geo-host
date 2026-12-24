@@ -13,6 +13,7 @@ touches:
   - README.md
   - CHANGELOG.md
   - docs/notes/**
+  - .github/workflows/rust.yml
 ---
 
 # PRD — Schlagwörter, Duplikate und Wetter (`photo-insights`)
