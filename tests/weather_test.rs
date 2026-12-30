@@ -637,6 +637,7 @@ fn disabled_without_option_or_offline() -> Result<()> {
             tagger: &NO_TAGS,
             weather: Some(&service),
             timezone: None,
+            description: None,
         };
         let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
         assert_eq!(report.processed, 1);
@@ -773,6 +774,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         tagger: &NO_TAGS,
         weather: Some(&cold),
         timezone: None,
+        description: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -817,6 +819,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         tagger: &NO_TAGS,
         weather: Some(&warm),
         timezone: None,
+        description: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -847,6 +850,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         tagger: &NO_TAGS,
         weather: Some(&night),
         timezone: None,
+        description: None,
     };
     run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     let first = read_json(&json_path)?;
@@ -866,6 +870,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         tagger: &NO_TAGS,
         weather: Some(&warm),
         timezone: None,
+        description: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -884,6 +889,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         tagger: &NO_TAGS,
         weather: Some(&warm),
         timezone: None,
+        description: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -904,6 +910,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         tagger: &NO_TAGS,
         weather: Some(&warm),
         timezone: None,
+        description: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -1022,6 +1029,7 @@ fn bad_answers_only_warn() -> Result<()> {
             tagger: &NO_TAGS,
             weather: Some(&service),
             timezone: None,
+            description: None,
         };
         let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
         assert_eq!(report.processed, 1, "{label}");

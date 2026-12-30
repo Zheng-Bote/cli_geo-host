@@ -435,6 +435,7 @@ fn gps_timezone_enables_weather_enrichment() -> Result<()> {
         tagger: &NO_TAGS,
         weather: Some(&weather),
         timezone: Some(&FixedBerlinTimezone),
+        description: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);

@@ -94,6 +94,7 @@ fn originals_unchanged_by_default() -> Result<()> {
         tagger: &tagger,
         weather: None,
         timezone: None,
+        description: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -145,6 +146,7 @@ fn jpeg_writes_address_timezone_flag_and_keywords_losslessly() -> Result<()> {
         tagger: &tagger,
         weather: None,
         timezone: None,
+        description: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -329,6 +331,7 @@ fn category_toggles_and_unknown_timezone_skipped() -> Result<()> {
         timezone: true,
         country_flag: true,
         keywords: false,
+        description: false,
         overwrite: false,
     };
     // No --timezone and no EXIF offset => timeline.timezone is "unknown" => must NOT be written.
@@ -350,6 +353,7 @@ fn category_toggles_and_unknown_timezone_skipped() -> Result<()> {
         tagger: &tagger,
         weather: None,
         timezone: None,
+        description: None,
     };
     run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     let updated = fs::read(&photo)?;
@@ -394,6 +398,7 @@ fn unsupported_format_warns_without_modifying_or_failing() -> Result<()> {
         tagger: &tagger,
         weather: None,
         timezone: None,
+        description: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -518,6 +523,7 @@ fn web_json_stays_sanitized_and_schema_v1() -> Result<()> {
         tagger: &NO_TAGS,
         weather: None,
         timezone: None,
+        description: None,
     };
     run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
 

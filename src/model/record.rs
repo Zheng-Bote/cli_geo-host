@@ -25,6 +25,8 @@ pub struct PhotoRecord {
     pub processed_at: String,
     pub file: FileRecord,
     pub metadata: MetadataRecord,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<DescriptionRecord>,
     pub location: LocationRecord,
     pub country: CountryRecord,
     pub tags: TagsRecord,
@@ -52,6 +54,29 @@ pub struct FileRecord {
     pub size_bytes: u64,
     pub width: u32,
     pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DescriptionRecord {
+    pub status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+impl DescriptionRecord {
+    /// Empty description section with the given status.
+    pub fn empty(status: Status) -> Self {
+        Self {
+            status,
+            text: None,
+            source: None,
+            model: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

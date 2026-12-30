@@ -17,21 +17,26 @@ pub(crate) use document::{EncodedThumbnail, RawTimeData};
 pub use fingerprint::Fingerprint;
 pub use format::ImageFormat;
 pub use record::{
-    CountRecord, CountryRecord, DuplicateItem, DuplicateKind, DuplicatesRecord, FileRecord,
-    GeneratorRecord, LocationRecord, MetadataRecord, PhotoRecord, PlaceRecord, RawMetadataRecord,
-    RedactionRecord, RedactionStatus, TagItem, TagsRecord, TextRecord, ThumbnailItem,
-    ThumbnailsRecord, TimePrecision, TimelineRecord, WeatherRecord, WeatherStatus, SCHEMA_VERSION,
-    TAG_MODEL_NAME, WEATHER_ATTRIBUTION, WEATHER_LICENSE, WEATHER_SOURCE, WEATHER_URL,
+    CountRecord, CountryRecord, DescriptionRecord, DuplicateItem, DuplicateKind, DuplicatesRecord,
+    FileRecord, GeneratorRecord, LocationRecord, MetadataRecord, PhotoRecord, PlaceRecord,
+    RawMetadataRecord, RedactionRecord, RedactionStatus, TagItem, TagsRecord, TextRecord,
+    ThumbnailItem, ThumbnailsRecord, TimePrecision, TimelineRecord, WeatherRecord, WeatherStatus,
+    SCHEMA_VERSION, TAG_MODEL_NAME, WEATHER_ATTRIBUTION, WEATHER_LICENSE, WEATHER_SOURCE,
+    WEATHER_URL,
 };
 pub use settings::{
-    default_user_agent, AiTaggingConfig, CacheConfig, ModelsConfig, NominatimConfig,
-    PrivacyRedactConfig, RedactionStyle, Settings, ThumbnailFormat, TimezoneServiceConfig,
-    WeatherConfig, WritebackConfig, DEFAULT_AI_TAG_MAX_TAGS, DEFAULT_AI_TAG_MIN_CONFIDENCE_BP,
-    DEFAULT_GEOCODER_URL, DEFAULT_NOMINATIM_DAILY_LIMIT, DEFAULT_NOMINATIM_DELAY_MS,
-    DEFAULT_QUERY_DECIMALS, DEFAULT_REDACT_BLOCK_SIZE, DEFAULT_REDACT_BLUR_SIGMA_TENTHS,
-    DEFAULT_SIZES, DEFAULT_TIMEZONE_DAILY_LIMIT, DEFAULT_TIMEZONE_DELAY_MS, DEFAULT_TIMEZONE_URL,
-    MAX_AI_TAG_COUNT, MAX_DAILY_LIMIT, MAX_DELAY_MS, MAX_REDACT_BLOCK_SIZE,
-    MAX_REDACT_BLUR_SIGMA_TENTHS, MIN_REDACT_BLOCK_SIZE, MIN_REDACT_BLUR_SIGMA_TENTHS,
+    default_user_agent, AiTaggingConfig, CacheConfig, DescriptionBackend, DescriptionConfig,
+    ModelsConfig, NominatimConfig, PrivacyRedactConfig, RedactionStyle, ResolvedDescriptionBackend,
+    Settings, ThumbnailFormat, TimezoneServiceConfig, WeatherConfig, WritebackConfig,
+    DEFAULT_AI_TAG_MAX_TAGS, DEFAULT_AI_TAG_MIN_CONFIDENCE_BP, DEFAULT_DESCRIPTION_MAX_DIMENSION,
+    DEFAULT_DESCRIPTION_TIMEOUT_SECS, DEFAULT_GEOCODER_URL, DEFAULT_NOMINATIM_DAILY_LIMIT,
+    DEFAULT_NOMINATIM_DELAY_MS, DEFAULT_OLLAMA_URL, DEFAULT_OMLX_URL, DEFAULT_QUERY_DECIMALS,
+    DEFAULT_REDACT_BLOCK_SIZE, DEFAULT_REDACT_BLUR_SIGMA_TENTHS, DEFAULT_SIZES,
+    DEFAULT_TIMEZONE_DAILY_LIMIT, DEFAULT_TIMEZONE_DELAY_MS, DEFAULT_TIMEZONE_URL,
+    MAX_AI_TAG_COUNT, MAX_DAILY_LIMIT, MAX_DELAY_MS, MAX_DESCRIPTION_MAX_DIMENSION,
+    MAX_DESCRIPTION_TIMEOUT_SECS, MAX_REDACT_BLOCK_SIZE, MAX_REDACT_BLUR_SIGMA_TENTHS,
+    MIN_DESCRIPTION_MAX_DIMENSION, MIN_DESCRIPTION_TIMEOUT_SECS, MIN_REDACT_BLOCK_SIZE,
+    MIN_REDACT_BLUR_SIGMA_TENTHS,
 };
 pub use stage_id::StageId;
 pub use status::Status;

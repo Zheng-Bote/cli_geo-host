@@ -117,6 +117,107 @@ impl Transport for HttpTransport {
     }
 }
 
+/// JSON HTTP transport for local/configured VLM servers (oMLX / Ollama, ADR 0015).
+pub trait VlmTransport: Send + Sync {
+    /// Performs a GET request and returns the response body as UTF-8 text.
+    fn get_json(&self, url: &str, bearer: Option<&str>) -> Result<String, TransportError>;
+    /// Performs a POST request with a JSON body and returns the response body as UTF-8 text.
+    fn post_json(
+        &self,
+        url: &str,
+        body: &str,
+        bearer: Option<&str>,
+    ) -> Result<String, TransportError>;
+}
+
+impl<T: VlmTransport + ?Sized> VlmTransport for Arc<T> {
+    fn get_json(&self, url: &str, bearer: Option<&str>) -> Result<String, TransportError> {
+        self.as_ref().get_json(url, bearer)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &str,
+        bearer: Option<&str>,
+    ) -> Result<String, TransportError> {
+        self.as_ref().post_json(url, body, bearer)
+    }
+}
+
+/// `ureq`-backed VLM transport supporting loopback HTTP and remote HTTPS (ADR 0015).
+pub struct HttpVlmTransport {
+    agent: Agent,
+}
+
+impl HttpVlmTransport {
+    /// Builds a VLM transport with the given timeout; `https_only` is disabled only for verified
+    /// loopback URLs.
+    pub fn new(timeout_seconds: u64, allow_loopback_http: bool, user_agent: &str) -> Self {
+        let agent = Agent::config_builder()
+            .https_only(!allow_loopback_http)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_secs(timeout_seconds)))
+            .user_agent(user_agent)
+            .tls_config(
+                TlsConfig::builder()
+                    .provider(TlsProvider::Rustls)
+                    .root_certs(RootCerts::PlatformVerifier)
+                    .unversioned_rustls_crypto_provider(Arc::new(crypto_provider()))
+                    .build(),
+            )
+            .build()
+            .new_agent();
+        Self { agent }
+    }
+}
+
+impl VlmTransport for HttpVlmTransport {
+    fn get_json(&self, url: &str, bearer: Option<&str>) -> Result<String, TransportError> {
+        let mut req = self.agent.get(url);
+        if let Some(token) = bearer {
+            req = req.header("Authorization", &format!("Bearer {token}"));
+        }
+        let mut response = match req.call() {
+            Ok(response) => response,
+            Err(ureq::Error::StatusCode(code)) => return Err(TransportError::Status(code)),
+            Err(_) => return Err(TransportError::Other("request failed".to_owned())),
+        };
+        response
+            .body_mut()
+            .with_config()
+            .limit(MAX_RESPONSE_BYTES as u64)
+            .read_to_string()
+            .map_err(|_| TransportError::Other("response unreadable".to_owned()))
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &str,
+        bearer: Option<&str>,
+    ) -> Result<String, TransportError> {
+        let mut req = self
+            .agent
+            .post(url)
+            .header("Content-Type", "application/json");
+        if let Some(token) = bearer {
+            req = req.header("Authorization", &format!("Bearer {token}"));
+        }
+        let mut response = match req.send(body) {
+            Ok(response) => response,
+            Err(ureq::Error::StatusCode(code)) => return Err(TransportError::Status(code)),
+            Err(_) => return Err(TransportError::Other("request failed".to_owned())),
+        };
+        response
+            .body_mut()
+            .with_config()
+            .limit(MAX_RESPONSE_BYTES as u64)
+            .read_to_string()
+            .map_err(|_| TransportError::Other("response unreadable".to_owned()))
+    }
+}
+
 /// Percent-encodes a query parameter value according to RFC 3986 unreserved characters.
 pub(crate) fn encode_query_component(value: &str) -> String {
     let mut encoded = String::with_capacity(value.len());

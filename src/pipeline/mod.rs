@@ -1,5 +1,6 @@
 //! Pipeline: discovers photos, runs stages in fixed order and writes outputs.
 
+pub mod description;
 pub mod discover;
 pub mod duplicates;
 pub mod geocoder;
