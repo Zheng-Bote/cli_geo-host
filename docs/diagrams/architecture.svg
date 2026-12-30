@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 436" role="img" aria-labelledby="ft-arch-title ft-arch-desc">
+  <title id="ft-arch-title">flagged_thumbs High-Level Architecture</title>
+  <desc id="ft-arch-desc">Overview of the flagged_thumbs Rust CLI pipeline: photo and TOML config inputs feed the 12-stage local pipeline using embedded rten vision models and offline geodata, writing atomic web JSON and thumbnails plus opt-in metadata writeback, with optional HTTPS geo/weather services and local VLM description servers.</desc>
+  <defs>
+    <pattern id="dot-grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.7" fill="rgba(45,49,66,0.10)"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#4f5d75"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#bf4520"/>
+    </marker>
+    <marker id="arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2e5aa8"/>
+    </marker>
+  </defs>
+
+  <!-- 1. Canvas -->
+  <rect width="100%" height="100%" fill="#f5f5f5"/>
+  <rect width="100%" height="368" fill="url(#dot-grid)" opacity="0.6"/>
+
+  <!-- 2. Zones -->
+  <g id="zones">
+    <rect x="24" y="24" width="188" height="332" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.14)" stroke-width="0.8"/>
+    <rect x="36" y="16" width="108" height="14" rx="2" fill="#f5f5f5"/>
+    <text x="42" y="26" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7.5" letter-spacing="0.14em" fill="#5a6580">INPUT &amp; CONFIG</text>
+
+    <rect x="248" y="24" width="448" height="332" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.14)" stroke-width="0.8"/>
+    <rect x="260" y="16" width="160" height="14" rx="2" fill="#f5f5f5"/>
+    <text x="266" y="26" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7.5" letter-spacing="0.14em" fill="#5a6580">PIPELINE (RUST / RTEN)</text>
+
+    <rect x="732" y="24" width="204" height="332" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.14)" stroke-width="0.8"/>
+    <rect x="744" y="16" width="128" height="14" rx="2" fill="#f5f5f5"/>
+    <text x="750" y="26" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7.5" letter-spacing="0.14em" fill="#5a6580">OPTIONAL SERVICES</text>
+  </g>
+
+  <!-- 3. Connectors -->
+  <g id="connectors" fill="none">
+    <!-- Photos -> Pipeline -->
+    <path d="M 196 98 L 224 98 Q 232 98 232 106 L 232 196 Q 232 204 240 204 L 268 204" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+    <!-- Config -> Pipeline -->
+    <line x1="196" y1="224" x2="268" y2="224" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+    <!-- Pipeline -> Local Vision Models -->
+    <line x1="360" y1="184" x2="360" y2="132" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+    <!-- Pipeline -> Offline Geo & Cache -->
+    <line x1="360" y1="260" x2="360" y2="284" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+    <!-- Pipeline -> HTTPS Services -->
+    <path d="M 452 196 L 464 196 Q 472 196 472 188 L 472 104 Q 472 96 480 96 L 748 96" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+    <!-- Pipeline -> Local VLM Server -->
+    <path d="M 452 212 L 480 212 Q 488 212 488 204 L 488 172 Q 488 164 496 164 L 748 164" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+    <!-- Pipeline -> Atomic Output (primary path) -->
+    <line x1="452" y1="228" x2="512" y2="228" stroke="#bf4520" stroke-width="1.6" marker-end="url(#arrow-accent)"/>
+    <!-- Pipeline -> Metadata Writeback (opt-in) -->
+    <path d="M 452 244 L 476 244 Q 484 244 484 252 L 484 304 Q 484 312 492 312 L 512 312" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+  </g>
+
+  <!-- 4. Arrow Labels (masks before nodes) -->
+  <g id="arrow-labels" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="8" letter-spacing="0.06em" fill="#5a6580">
+    <rect x="200" y="76" width="32" height="14" rx="2" fill="#f5f5f5"/>
+    <text x="216" y="86" text-anchor="middle">READ</text>
+
+    <rect x="208" y="232" width="44" height="14" rx="2" fill="#f5f5f5"/>
+    <text x="230" y="242" text-anchor="middle">CONFIG</text>
+
+    <rect x="370" y="150" width="38" height="14" rx="2" fill="#f5f5f5"/>
+    <text x="389" y="160" text-anchor="middle">INFER</text>
+
+    <rect x="370" y="264" width="46" height="14" rx="2" fill="#f5f5f5"/>
+    <text x="393" y="274" text-anchor="middle">LOOKUP</text>
+
+    <rect x="556" y="74" width="84" height="14" rx="2" fill="#f5f5f5"/>
+    <text x="598" y="84" text-anchor="middle">HTTPS OPT-IN</text>
+
+    <rect x="564" y="142" width="68" height="14" rx="2" fill="#f5f5f5"/>
+    <text x="598" y="152" text-anchor="middle">LOCAL VLM</text>
+  </g>
+
+  <!-- 5. Nodes -->
+  <g id="nodes">
+    <!-- Node 1: Photos & Metadata -->
+    <rect x="40" y="64" width="156" height="68" rx="6" fill="#f5f5f5"/>
+    <rect x="40" y="64" width="156" height="68" rx="6" fill="#ececec" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+    <rect x="52" y="74" width="32" height="14" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.16)" stroke-width="0.8"/>
+    <text x="68" y="83" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#5a6580">FILE</text>
+    <text x="52" y="104" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">Photos &amp; Metadata</text>
+    <text x="52" y="120" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">JPEG PNG WebP HEIC AVIF</text>
+
+    <!-- Node 2: CLI & TOML Config -->
+    <rect x="40" y="188" width="156" height="68" rx="6" fill="#f5f5f5"/>
+    <rect x="40" y="188" width="156" height="68" rx="6" fill="#ececec" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+    <rect x="52" y="198" width="28" height="14" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.16)" stroke-width="0.8"/>
+    <text x="66" y="207" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#5a6580">CFG</text>
+    <text x="52" y="228" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">CLI &amp; TOML Config</text>
+    <text x="52" y="244" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">flagged_thumbs.toml</text>
+
+    <!-- Node 3: Local Vision Models -->
+    <rect x="268" y="64" width="184" height="68" rx="6" fill="#f5f5f5"/>
+    <rect x="268" y="64" width="184" height="68" rx="6" fill="#ffffff" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+    <rect x="280" y="74" width="32" height="14" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.16)" stroke-width="0.8"/>
+    <text x="296" y="83" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#5a6580">RTEN</text>
+    <text x="280" y="104" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">Local Vision Models</text>
+    <text x="280" y="120" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">YuNet PP-OCRv5 CLIP FP16</text>
+
+    <!-- Node 4 (Focal #1): 12-Stage Pipeline -->
+    <rect x="268" y="184" width="184" height="76" rx="6" fill="#f5f5f5"/>
+    <rect x="268" y="184" width="184" height="76" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+    <rect x="280" y="194" width="34" height="14" rx="2" fill="#f5f5f5" stroke="#bf4520" stroke-width="0.8"/>
+    <text x="297" y="203" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#bf4520">CORE</text>
+    <text x="280" y="226" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">12-Stage Pipeline</text>
+    <text x="280" y="244" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">meta geo clip ocr redact</text>
+
+    <!-- Node 5: Offline Geo & Cache -->
+    <rect x="268" y="284" width="184" height="60" rx="6" fill="#f5f5f5"/>
+    <rect x="268" y="284" width="184" height="60" rx="6" fill="#ececec" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+    <rect x="280" y="294" width="38" height="14" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.16)" stroke-width="0.8"/>
+    <text x="299" y="303" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#5a6580">STORE</text>
+    <text x="280" y="322" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">Offline Geo &amp; Cache</text>
+    <text x="280" y="336" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">GeoNames CLDR cache.json</text>
+
+    <!-- Node 6 (Focal #2): Atomic Output -->
+    <rect x="512" y="192" width="164" height="64" rx="6" fill="#f5f5f5"/>
+    <rect x="512" y="192" width="164" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+    <rect x="524" y="202" width="28" height="14" rx="2" fill="#f5f5f5" stroke="#bf4520" stroke-width="0.8"/>
+    <text x="538" y="211" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#bf4520">OUT</text>
+    <text x="524" y="232" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">Atomic Output</text>
+    <text x="524" y="246" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">web/*.json + thumbnails</text>
+
+    <!-- Node 7: Metadata Writeback -->
+    <rect x="512" y="284" width="164" height="60" rx="6" fill="#f5f5f5"/>
+    <rect x="512" y="284" width="164" height="60" rx="6" fill="#ffffff" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+    <rect x="524" y="294" width="42" height="14" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.16)" stroke-width="0.8"/>
+    <text x="545" y="303" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#5a6580">OPT-IN</text>
+    <text x="524" y="322" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">Metadata Writeback</text>
+    <text x="524" y="336" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">XMP/IPTC JPEG PNG WebP</text>
+
+    <!-- Node 8: HTTPS Geo & Weather -->
+    <rect x="748" y="64" width="172" height="68" rx="6" fill="#f5f5f5"/>
+    <rect x="748" y="64" width="172" height="68" rx="6" fill="#ffffff" stroke="#2e5aa8" stroke-width="1"/>
+    <rect x="760" y="74" width="38" height="14" rx="2" fill="#f5f5f5" stroke="#2e5aa8" stroke-width="0.8"/>
+    <text x="779" y="83" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#2e5aa8">HTTPS</text>
+    <text x="760" y="104" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">HTTPS Geo &amp; Weather</text>
+    <text x="760" y="120" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">Nominatim GeoNames Meteo</text>
+
+    <!-- Node 9: Local VLM Server -->
+    <rect x="748" y="152" width="172" height="68" rx="6" fill="#f5f5f5"/>
+    <rect x="748" y="152" width="172" height="68" rx="6" fill="#ffffff" stroke="#2e5aa8" stroke-width="1"/>
+    <rect x="760" y="162" width="28" height="14" rx="2" fill="#f5f5f5" stroke="#2e5aa8" stroke-width="0.8"/>
+    <text x="774" y="171" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#2e5aa8">VLM</text>
+    <text x="760" y="192" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">Local VLM Server</text>
+    <text x="760" y="208" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">oMLX (macOS) / Ollama</text>
+  </g>
+
+  <!-- 6. Legend Strip -->
+  <g id="legend">
+    <line x1="24" y1="376" x2="936" y2="376" stroke="#bfc0c0" stroke-width="1"/>
+
+    <rect x="24" y="392" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+    <text x="46" y="400" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="8.5" fill="#4f5d75">Primary pipeline &amp; output</text>
+
+    <line x1="224" y1="397" x2="252" y2="397" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+    <text x="260" y="400" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="8.5" fill="#4f5d75">Local data flow</text>
+
+    <line x1="388" y1="397" x2="416" y2="397" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+    <text x="424" y="400" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="8.5" fill="#4f5d75">Optional network / loopback VLM (--offline disables all)</text>
+
+    <line x1="760" y1="397" x2="788" y2="397" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+    <text x="796" y="400" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="8.5" fill="#4f5d75">Opt-in writeback</text>
+  </g>
+</svg>

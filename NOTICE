@@ -15,8 +15,9 @@ Third-party data embedded in the program:
 - Tag term vectors (data/labels/): 278 English terms with their text vectors,
   computed with OpenAI CLIP ViT-B/32, Copyright (c) 2021 OpenAI, MIT License
   (data/labels/LICENSE-CLIP). The model itself is not part of the delivery;
-  tools/fetch-tag-model.sh downloads it separately (Xenova/clip-vit-base-patch32,
-  ONNX conversion). The model card advises against production use of the model.
+  tools/fetch-tag-model.sh downloads the FP16 ONNX vision model separately
+  (Xenova/clip-vit-base-patch32, ADR 0008 and ADR 0016). The model card advises
+  against production use of the model.
 
 Third-party models embedded in the program (data/models/SOURCES.md):
 - YuNet face detection model (face_detection_yunet_2023mar.onnx) from the OpenCV Zoo
@@ -34,7 +35,9 @@ Online service:
   (https://creativecommons.org/licenses/by/4.0/).
 - Weather may come from Open-Meteo (https://open-meteo.com/), licensed under
   CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); only requested
-  with --weather.
+  with --weather or [weather].enabled = true.
+- Photo descriptions (when enabled via --describe or [description].enabled = true)
+  may be requested from a user-operated local oMLX or Ollama VLM server (ADR 0015).
 
 Third-party Rust libraries:
 - See Cargo.toml and Cargo.lock (including toml 1.2, MIT OR Apache-2.0, ADR 0011).

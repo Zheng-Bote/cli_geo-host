@@ -5,8 +5,9 @@
 ### Hinzugefügt
 
 - Verarbeitet ein einzelnes Foto oder einen ganzen Ordner und schreibt je Foto eine
-  vollständige JSON-Datei in den Unterordner `web` neben die Originale; die Originale
-  bleiben unverändert.
+  vollständige JSON-Datei in den Unterordner `web` neben die Originale; ohne
+  ausdrücklichen Opt-in (`--write-original` / `[writeback]`) bleiben die Originale
+  unverändert.
 - Erzeugt Thumbnails als AVIF oder JPEG in mehreren Größen (Vorgabe: 128, 512 und
   1024 Pixel an der längsten Seite), aufrecht gedreht, ohne Metadaten und bei
   vorhandenem ICC-Profil nach sRGB umgerechnet; mit `--no-redact` ohne Schwärzung.
@@ -83,8 +84,12 @@
   Bilder vor dem Veröffentlichen ansehen.
 - Schlagwörter sind Schätzungen und können falsch sein; OpenAI rät in der
   Modellkarte vom produktiven Einsatz des Modells ab.
-- Das Wetter ist nur mit bekannter Zeitzone bestimmbar (sonst `--timezone`); der
-  kostenlose Zugang von Open-Meteo ist nur für nicht kommerzielle Nutzung
-  erlaubt.
-- IPTC und XMP werden nur aus JPEG gelesen; bei den anderen Formaten fehlen diese
-  Angaben.
+- Das Wetter ist nur mit bekannter Zeitzone bestimmbar (EXIF/XMP, `--timezone` oder
+  `[timezone].enabled = true`); der kostenlose Zugang von Open-Meteo ist nur für nicht
+  kommerzielle Nutzung erlaubt.
+- IPTC und XMP werden nur aus JPEG gelesen; verlustfreies Metadaten-Writeback
+  unterstützt JPEG (XMP + IPTC), PNG (XMP) und WebP (XMP), nicht TIFF, BMP, HEIC/HEIF
+  oder AVIF.
+- Bildbeschreibungen per `--describe` erfordern einen laufenden lokalen oMLX- oder
+  Ollama-Server (bzw. einen konfigurierten HTTPS-Endpunkt) und ein geladenes
+  Vision-Modell.
