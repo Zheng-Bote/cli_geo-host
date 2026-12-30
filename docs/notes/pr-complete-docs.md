@@ -1,6 +1,6 @@
 # docs: README.md, Architekturdiagramm, CHANGELOG und NOTICE komplettieren
 
-Closes #<Issue-Nummer>
+Closes #22
 
 ## Zusammenfassung
 
