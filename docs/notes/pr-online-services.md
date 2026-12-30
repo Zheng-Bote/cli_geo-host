@@ -1,6 +1,6 @@
 # feat: Konfigurierbare Online-Dienste, persistenter Cache und GPS-Zeitzone
 
-Closes #<Issue-Nummer>
+Closes #11
 
 ## Inhalt
 
