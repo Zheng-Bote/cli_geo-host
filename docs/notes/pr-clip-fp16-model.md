@@ -1,6 +1,6 @@
 # fix: CLIP-Tagging-Modell auf FP16 umstellen (x86_64-Sättigung beheben)
 
-Closes #<Issue-Nummer>
+Closes #20
 
 ## Zusammenfassung
 
