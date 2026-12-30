@@ -20,6 +20,10 @@
 - Konfiguriert Modellpfade (`[models]` mit optionalem Verzeichnis/Einzelpfaden und
   SHA-256-Prüfung, Fallback auf eingebettete Modelle), `[ai_tagging]` (`enabled`,
   `min_confidence`, `max_tags`) und `[weather]` (`enabled`) über `flagged_thumbs.toml`.
+- Schreibt auf ausdrücklichen Opt-in (`--write-original` oder `[writeback].enabled = true`)
+  Adressdaten (englisch und lokal), Zeitzone, Kontinent/Ländercode/Flagge und
+  Schlagwörter (Keywords) verlustfrei und atomar in reinem Rust ins Original zurück
+  (JPEG XMP+IPTC, PNG XMP, WebP XMP); ohne Opt-in bleiben Originale bytegleich.
 - Liest Texte im Bild und schreibt sie bereinigt ins JSON, unsichere Lesungen nicht;
   Texte, die als Kennzeichen gelten, fehlen dort.
 - Nennt im JSON die Anzahl der Gesichter und der Kennzeichen, ohne Positionen und

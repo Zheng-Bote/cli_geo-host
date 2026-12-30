@@ -12,6 +12,7 @@ pub mod state;
 pub mod tag_model;
 pub mod timezone;
 pub mod weather;
+pub mod writeback;
 
 pub use order::STAGE_ORDER;
 pub use run::{

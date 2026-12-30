@@ -20,8 +20,8 @@ Diese Verfassung enthält die systemweiten, dauerhaften Regeln des Projekts. Fea
 
 ## Security
 
-1. Originale werden nur gelesen. Das Programm ändert, verschiebt oder löscht sie nie.
-2. Geschrieben wird nur in den Ordner `web`, in eine per Konfiguration erlaubte Cache-/Zustandsdatei für Online-Dienste (ADR 0011) und in ein temporäres Verzeichnis, das am Ende des Laufs entfernt wird. Symbolische Links führen nicht aus diesen Zielorten hinaus.
+1. Originale werden standardmäßig nur gelesen und nie verschoben oder gelöscht. Nur auf ausdrücklichen Wunsch des Nutzers (Opt-in per Konfiguration oder Option) darf das Programm Metadaten verlustfrei und atomar in unterstützte Originale schreiben (ADR 0014).
+2. Geschrieben wird nur in den Ordner `web`, in eine per Konfiguration erlaubte Cache-/Zustandsdatei für Online-Dienste (ADR 0011), auf ausdrücklichen Opt-in verlustfrei und atomar in unterstützte Originaldateien (ADR 0014) und in ein temporäres Verzeichnis, das am Ende des Laufs entfernt wird. Symbolische Links führen nicht aus diesen Zielorten hinaus.
 3. Der Ordner `web` gilt als veröffentlichbar. Er enthält keine ungeschwärzten Zwischenbilder, und die JSON-Dateien enthalten keine absoluten Pfade, keine Seriennummern, keine erkannten Kennzeichentexte und keine Koordinaten, die genauer sind als eingestellt. Das gilt auch für übernommene Rohdaten aus EXIF, IPTC und XMP.
 4. Die Schwärzung ist standardmäßig an. Ist sie verlangt und schlägt fehl, entsteht für dieses Foto kein Anzeigebild. Es gibt keinen Rückfall auf das Original.
 5. Netzzugriffe sind standardmäßig an, sofern das ADR des Diensts sie nicht nur auf ausdrücklichen Wunsch erlaubt, und mit einer einzigen Option vollständig abschaltbar. Erlaubt sind nur per ADR festgelegte Dienste, nur über HTTPS und nur, wenn die eingebetteten Daten nicht ausreichen.

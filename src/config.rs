@@ -2,7 +2,7 @@
 
 use crate::model::{
     default_user_agent, AiTaggingConfig, CacheConfig, ModelsConfig, NominatimConfig,
-    PrivacyRedactConfig, RedactionStyle, TimezoneServiceConfig, WeatherConfig,
+    PrivacyRedactConfig, RedactionStyle, TimezoneServiceConfig, WeatherConfig, WritebackConfig,
     DEFAULT_AI_TAG_MAX_TAGS, DEFAULT_AI_TAG_MIN_CONFIDENCE_BP, DEFAULT_GEOCODER_URL,
     DEFAULT_NOMINATIM_DAILY_LIMIT, DEFAULT_NOMINATIM_DELAY_MS, DEFAULT_QUERY_DECIMALS,
     DEFAULT_REDACT_BLOCK_SIZE, DEFAULT_REDACT_BLUR_SIGMA_TENTHS, DEFAULT_TIMEZONE_DAILY_LIMIT,
@@ -40,6 +40,7 @@ pub struct LoadedConfig {
     pub ai_tagging: AiTaggingConfig,
     pub weather: WeatherConfig,
     pub privacy_redact: PrivacyRedactConfig,
+    pub writeback: WritebackConfig,
     pub loaded_from: Option<PathBuf>,
 }
 
@@ -53,6 +54,7 @@ struct RawConfig {
     ai_tagging: Option<RawAiTagging>,
     weather: Option<RawWeather>,
     privacy_redact: Option<RawPrivacyRedact>,
+    writeback: Option<RawWriteback>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,6 +121,17 @@ struct RawPrivacyRedact {
     redact_plates: Option<bool>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawWriteback {
+    enabled: Option<bool>,
+    address: Option<bool>,
+    timezone: Option<bool>,
+    country_flag: Option<bool>,
+    keywords: Option<bool>,
+    overwrite: Option<bool>,
+}
+
 /// Loads configuration from `explicit` (mandatory if provided) or from default search paths.
 pub fn load_for_cli(explicit: Option<&Path>) -> Result<LoadedConfig, String> {
     let env_tz_user = env_non_empty(ENV_TIMEZONE_USER);
@@ -166,6 +179,7 @@ pub fn parse_toml(text: &str) -> Result<LoadedConfig, String> {
     let ai_tagging = build_ai_tagging(raw.ai_tagging)?;
     let weather = build_weather(raw.weather);
     let privacy_redact = build_privacy_redact(raw.privacy_redact)?;
+    let writeback = build_writeback(raw.writeback);
 
     Ok(LoadedConfig {
         nominatim,
@@ -175,6 +189,7 @@ pub fn parse_toml(text: &str) -> Result<LoadedConfig, String> {
         ai_tagging,
         weather,
         privacy_redact,
+        writeback,
         loaded_from: None,
     })
 }
@@ -404,6 +419,20 @@ fn build_privacy_redact(raw: Option<RawPrivacyRedact>) -> Result<PrivacyRedactCo
         redact_faces,
         redact_plates,
     })
+}
+
+fn build_writeback(raw: Option<RawWriteback>) -> WritebackConfig {
+    let Some(raw) = raw else {
+        return WritebackConfig::default();
+    };
+    WritebackConfig {
+        enabled: raw.enabled.unwrap_or(false),
+        address: raw.address.unwrap_or(true),
+        timezone: raw.timezone.unwrap_or(true),
+        country_flag: raw.country_flag.unwrap_or(true),
+        keywords: raw.keywords.unwrap_or(true),
+        overwrite: raw.overwrite.unwrap_or(false),
+    }
 }
 
 fn read_config_file(path: &Path, is_explicit: bool) -> Result<String, String> {

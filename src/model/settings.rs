@@ -171,6 +171,30 @@ impl Default for PrivacyRedactConfig {
     }
 }
 
+/// Settings for optional lossless metadata writeback into original files (ADR 0014).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WritebackConfig {
+    pub enabled: bool,
+    pub address: bool,
+    pub timezone: bool,
+    pub country_flag: bool,
+    pub keywords: bool,
+    pub overwrite: bool,
+}
+
+impl Default for WritebackConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            address: true,
+            timezone: true,
+            country_flag: true,
+            keywords: true,
+            overwrite: false,
+        }
+    }
+}
+
 /// Settings for the online Nominatim reverse geocoder (ADR 0012).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NominatimConfig {
@@ -256,6 +280,7 @@ pub struct Settings {
     pub ai_tagging: AiTaggingConfig,
     pub weather_config: WeatherConfig,
     pub privacy_redact: PrivacyRedactConfig,
+    pub writeback: WritebackConfig,
 }
 
 impl Default for Settings {
@@ -278,6 +303,7 @@ impl Default for Settings {
             ai_tagging: AiTaggingConfig::default(),
             weather_config: WeatherConfig::default(),
             privacy_redact: PrivacyRedactConfig::default(),
+            writeback: WritebackConfig::default(),
         }
     }
 }
