@@ -44,6 +44,8 @@ rten = { version = "0.28", default-features = false, features = ["onnx_format"] 
 rten-tensor = "0.28"
 # SHA-256 of the tag model and of the photos (ADR 0010).
 sha2 = { version = "0.11", default-features = false }
+# TOML configuration file (ADR 0011).
+toml = { version = "1.2", default-features = false, features = ["std", "parse", "serde"] }
 tempfile = "3"
 anyhow = "1"
 thiserror = "2"

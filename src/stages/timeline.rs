@@ -1,4 +1,4 @@
-use super::ports::{Stage, StageContext, StageError};
+use super::ports::{QueryCoord, Stage, StageContext, StageError, TimezoneError, TimezoneService};
 use crate::model::{Document, StageId, Status, TimePrecision, TimelineRecord};
 use jiff::civil::{Date, Time};
 use jiff::tz::{AmbiguousOffset, Offset, TimeZone, TimeZoneDatabase};
@@ -16,13 +16,13 @@ impl Stage for Timeline {
         StageId::Timeline
     }
 
-    fn run(&self, doc: &mut Document, _ctx: &StageContext) -> Result<(), StageError> {
+    fn run(&self, doc: &mut Document, ctx: &StageContext) -> Result<(), StageError> {
         let configured = doc
             .settings()
             .timezone
             .as_deref()
             .and_then(parse_configured_zone);
-        let (record, warnings) = resolve(doc, configured.as_ref());
+        let (record, warnings) = resolve(doc, configured.as_ref(), ctx.timezone);
         doc.set_timeline(record);
         for (code, message) in warnings {
             doc.add_warning(StageId::Timeline, code, message);
@@ -62,13 +62,19 @@ fn parse_configured_zone(value: &str) -> Option<ConfiguredZone> {
 fn resolve(
     doc: &Document,
     configured: Option<&ConfiguredZone>,
+    service: Option<&dyn TimezoneService>,
 ) -> (TimelineRecord, Vec<(&'static str, &'static str)>) {
     let mut warnings = Vec::new();
+    let coords = doc.exact_coordinates();
+    let query_decimals = doc.settings().cache.query_decimals;
     if let Some(record) = resolve_exif_time(
         doc.exif_date_time_original(),
         doc.exif_offset_time_original(),
         "exif_datetime_original",
         configured,
+        service,
+        coords,
+        query_decimals,
         &mut warnings,
     ) {
         return (record, warnings);
@@ -78,6 +84,9 @@ fn resolve(
         doc.exif_offset_time_digitized(),
         "exif_datetime_digitized",
         configured,
+        service,
+        coords,
+        query_decimals,
         &mut warnings,
     ) {
         return (record, warnings);
@@ -87,6 +96,9 @@ fn resolve(
         doc.exif_offset_time(),
         "exif_datetime",
         configured,
+        service,
+        coords,
+        query_decimals,
         &mut warnings,
     ) {
         return (record, warnings);
@@ -98,6 +110,9 @@ fn resolve(
             parsed.time,
             parsed.offset,
             configured,
+            service,
+            coords,
+            query_decimals,
             &mut warnings,
         );
         return (record, warnings);
@@ -105,7 +120,17 @@ fn resolve(
     if let Some(name_time) = find_name_time(doc.name()) {
         return match name_time {
             NameTime::Local { date, time } => (
-                finish_local("file_name", date, time, None, configured, &mut warnings),
+                finish_local(
+                    "file_name",
+                    date,
+                    time,
+                    None,
+                    configured,
+                    service,
+                    coords,
+                    query_decimals,
+                    &mut warnings,
+                ),
                 warnings,
             ),
             NameTime::Absolute(instant) => {
@@ -126,11 +151,18 @@ fn resolve(
     (TimelineRecord::empty(Status::Undetermined), warnings)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "keeps EXIF source resolution self-contained without coupling to Document"
+)]
 fn resolve_exif_time(
     value: Option<&str>,
     offset: Option<&str>,
     source: &'static str,
     configured: Option<&ConfiguredZone>,
+    service: Option<&dyn TimezoneService>,
+    coords: Option<(f64, f64)>,
+    query_decimals: u8,
     warnings: &mut Vec<(&'static str, &'static str)>,
 ) -> Option<TimelineRecord> {
     let (date, time) = parse_exif(value?.trim())?;
@@ -141,49 +173,145 @@ fn resolve_exif_time(
         Some(time),
         own_offset,
         configured,
+        service,
+        coords,
+        query_decimals,
         warnings,
     ))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "keeps local time resolution explicit for own offset, CLI zone and GPS timezone service"
+)]
 fn finish_local(
     source: &'static str,
     date: Date,
     time: Option<Time>,
     own_offset: Option<Offset>,
     configured: Option<&ConfiguredZone>,
+    service: Option<&dyn TimezoneService>,
+    coords: Option<(f64, f64)>,
+    query_decimals: u8,
     warnings: &mut Vec<(&'static str, &'static str)>,
 ) -> TimelineRecord {
     let Some(time) = time else {
         return unknown_local_record(source, date.to_string(), TimePrecision::Date);
     };
     let taken_at = format_date_time(date, time);
-    let (offset, timezone) = match (own_offset, configured) {
-        (Some(offset), _) => (offset, None),
-        (None, None) => return unknown_local_record(source, taken_at, TimePrecision::Second),
-        (None, Some(configured)) => {
-            let local = date.to_datetime(time);
-            let offset = match configured.zone.to_ambiguous_timestamp(local).offset() {
-                AmbiguousOffset::Unambiguous { offset } => offset,
-                // The clock shows this time twice; the earlier one counts.
-                AmbiguousOffset::Fold { before, .. } => before,
-                AmbiguousOffset::Gap { .. } => {
+    if let Some(offset) = own_offset {
+        return TimelineRecord {
+            status: Status::Found,
+            taken_at: Some(taken_at),
+            precision: Some(TimePrecision::Second),
+            utc_offset: Some(format_offset(offset.seconds())),
+            timezone: None,
+            timezone_source: None,
+            timezone_attribution: None,
+            timezone_license: None,
+            source: Some(source.to_owned()),
+        };
+    }
+    if let Some(configured) = configured {
+        let Some(offset) = resolve_zone_offset(&configured.zone, date, time, warnings) else {
+            return unknown_local_record(source, taken_at, TimePrecision::Second);
+        };
+        return TimelineRecord {
+            status: Status::Found,
+            taken_at: Some(taken_at),
+            precision: Some(TimePrecision::Second),
+            utc_offset: Some(format_offset(offset.seconds())),
+            timezone: Some(configured.label.clone()),
+            timezone_source: Some("cli".to_owned()),
+            timezone_attribution: None,
+            timezone_license: None,
+            source: Some(source.to_owned()),
+        };
+    }
+    if let (Some(service), Some((latitude, longitude))) = (service, coords) {
+        let coord = match QueryCoord::rounded(latitude, longitude, query_decimals) {
+            Ok(coord) => coord,
+            Err(_) => {
+                warnings.push(("invalid_coordinates", "coordinates are invalid"));
+                return unknown_local_record(source, taken_at, TimePrecision::Second);
+            }
+        };
+        match service.lookup(coord) {
+            Ok(Some(lookup)) => {
+                let Ok(zone) = TimeZoneDatabase::bundled().get(&lookup.iana) else {
                     warnings.push((
-                        "nonexistent_local_time",
-                        "local time does not exist in the configured timezone",
+                        "timezone_response",
+                        "timezone service returned an unknown IANA timezone",
                     ));
                     return unknown_local_record(source, taken_at, TimePrecision::Second);
-                }
-            };
-            (offset, Some(configured.label.clone()))
+                };
+                let Some(offset) = resolve_zone_offset(&zone, date, time, warnings) else {
+                    return unknown_local_record(source, taken_at, TimePrecision::Second);
+                };
+                return TimelineRecord {
+                    status: Status::Found,
+                    taken_at: Some(taken_at),
+                    precision: Some(TimePrecision::Second),
+                    utc_offset: Some(format_offset(offset.seconds())),
+                    timezone: Some(lookup.iana),
+                    timezone_source: Some(lookup.source),
+                    timezone_attribution: lookup.attribution,
+                    timezone_license: lookup.license,
+                    source: Some(source.to_owned()),
+                };
+            }
+            Ok(None) => return unknown_local_record(source, taken_at, TimePrecision::Second),
+            Err(error) => {
+                warnings.push((timezone_error_code(&error), timezone_error_message(&error)));
+                return unknown_local_record(source, taken_at, TimePrecision::Second);
+            }
         }
-    };
-    TimelineRecord {
-        status: Status::Found,
-        taken_at: Some(taken_at),
-        precision: Some(TimePrecision::Second),
-        utc_offset: Some(format_offset(offset.seconds())),
-        timezone,
-        source: Some(source.to_owned()),
+    }
+    unknown_local_record(source, taken_at, TimePrecision::Second)
+}
+
+fn resolve_zone_offset(
+    zone: &TimeZone,
+    date: Date,
+    time: Time,
+    warnings: &mut Vec<(&'static str, &'static str)>,
+) -> Option<Offset> {
+    let local = date.to_datetime(time);
+    match zone.to_ambiguous_timestamp(local).offset() {
+        AmbiguousOffset::Unambiguous { offset } => Some(offset),
+        // The clock shows this time twice; the earlier one counts.
+        AmbiguousOffset::Fold { before, .. } => Some(before),
+        AmbiguousOffset::Gap { .. } => {
+            warnings.push((
+                "nonexistent_local_time",
+                "local time does not exist in the configured timezone",
+            ));
+            None
+        }
+    }
+}
+
+fn timezone_error_code(error: &TimezoneError) -> &'static str {
+    match error {
+        TimezoneError::InvalidCoordinates => "invalid_coordinates",
+        TimezoneError::Unconfigured(_) => "timezone_unconfigured",
+        TimezoneError::Request(_) => "timezone_error",
+        TimezoneError::Response(_) => "timezone_response",
+        TimezoneError::Unavailable(_) => "timezone_unavailable",
+        TimezoneError::LimitReached => "timezone_limit",
+        TimezoneError::Blocked(_) => "timezone_blocked",
+    }
+}
+
+fn timezone_error_message(error: &TimezoneError) -> &'static str {
+    match error {
+        TimezoneError::InvalidCoordinates => "coordinates are invalid",
+        TimezoneError::Unconfigured(_) => "timezone service is missing required credentials",
+        TimezoneError::Request(_) => "timezone request failed",
+        TimezoneError::Response(_) => "timezone response is invalid",
+        TimezoneError::Unavailable(_) => "timezone service is unavailable",
+        TimezoneError::LimitReached => "timezone daily limit reached",
+        TimezoneError::Blocked(_) => "timezone service refused further requests",
     }
 }
 
@@ -198,6 +326,9 @@ fn unknown_local_record(
         precision: Some(precision),
         utc_offset: None,
         timezone: Some(UNKNOWN_TIMEZONE.to_owned()),
+        timezone_source: None,
+        timezone_attribution: None,
+        timezone_license: None,
         source: Some(source.to_owned()),
     }
 }
@@ -215,6 +346,9 @@ fn resolve_absolute(
         precision: Some(TimePrecision::Second),
         utc_offset: Some(format_offset(offset.seconds())),
         timezone: configured.map(|configured| configured.label.clone()),
+        timezone_source: configured.map(|_| "cli".to_owned()),
+        timezone_attribution: None,
+        timezone_license: None,
         source: Some(source.to_owned()),
     }
 }

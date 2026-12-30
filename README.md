@@ -45,6 +45,7 @@ web/IMG_1.jpg.128.avif   Thumbnail
 | Option | Vorgabe | Wirkung |
 | :--- | :--- | :--- |
 | `PHOTO_OR_FOLDER` | — | Foto-Datei oder Ordner zum Verarbeiten, Pflichtangabe |
+| `--config <FILE>` | optional `flagged_thumbs.toml` | TOML-Konfigurationsdatei für Online-Dienste, Cache, Limits und Zeitzonendienst |
 | `--recursive` | aus | verarbeitet auch Fotos in Unterordnern; jeder Unterordner bekommt ein eigenes `web` |
 | `--offline` | aus | schaltet jeden Netzzugriff ab |
 | `--geocoder-url <URL>` | `https://nominatim.openstreetmap.org/reverse` | stellt den Online-Dienst um; nur `https`, ohne Zugangsdaten, Abfrageteil oder Fragment |
@@ -179,12 +180,20 @@ Die JSON-Datei nennt neben den Metadaten auch:
 - Metadaten wie Bildbeschreibungen werden nicht nach Kennzeichen durchsucht.
 - Land, Region, Kreis und Ort kommen zuerst aus eingebetteten Daten. Liegt dort kein
   Ort höchstens 25 km entfernt, fragt das Programm den Onlinedienst Nominatim über
-  HTTPS an: mit auf zwei Stellen gerundeten Koordinaten, ohne Dateinamen oder andere
-  Metadaten und höchstens eine Anfrage pro Sekunde.
+  HTTPS an: mit gerundeten Koordinaten (Vorgabe: 4 Nachkommastellen per
+  `[cache].query_decimals`, getrennt von `--gps-decimals` in `web/`), ohne Dateinamen
+  oder andere Metadaten und gedrosselt nach `[nominatim].delay_seconds` (mindestens
+  1 Sekunde für `nominatim.openstreetmap.org`) sowie `[nominatim].daily_limit`.
+- Über eine optionale TOML-Konfigurationsdatei (Vorlage:
+  [`flagged_thumbs.toml.example`](flagged_thumbs.toml.example)) lassen sich
+  Dienst-URLs, `User-Agent`, Nominatim-Kontakt (`user`), Pausen, Tageslimits,
+  eine persistente Cache-/Zustandsdatei außerhalb von `web/` sowie ein
+  HTTPS-Zeitzonendienst (Vorgabe: GeoNames `https://secure.geonames.org/timezoneJSON`,
+  Username per Config oder `FLAGGED_THUMBS_TIMEZONE_USER`) konfigurieren.
 - Nur mit `--weather` gehen auf zwei Stellen gerundete Position und Aufnahmetag
   (in UTC) an Open-Meteo; der Dienst sieht auch die IP-Adresse und bewahrt
   Protokolle bis zu 90 Tage auf.
-- `--offline` schaltet jeden Netzzugriff ab.
+- `--offline` schaltet jeden Netzzugriff und das Schreiben der Cache-Datei ab.
 
 ## Zeit und Speicher
 
@@ -219,6 +228,8 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 - [Tech Spec — Schwärzung](docs/design/privacy-redaction.md)
 - [PRD — Schlagwörter, Duplikate und Wetter](docs/prd/photo-insights.md)
 - [Tech Spec — Schlagwörter, Duplikate und Wetter](docs/design/photo-insights.md)
+- [PRD — Online-Dienste, Cache und GPS-Zeitzone](docs/prd/online-services.md)
+- [Tech Spec — Online-Dienste, Cache und GPS-Zeitzone](docs/design/online-services.md)
 - Architekturentscheidungen: [ADR 0001](docs/adr/0001-image-codecs.md),
   [ADR 0002](docs/adr/0002-offline-geodata.md),
   [ADR 0003](docs/adr/0003-geocoding-service.md),
@@ -228,5 +239,7 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
   [ADR 0007](docs/adr/0007-detection-models.md),
   [ADR 0008](docs/adr/0008-tagging-model.md),
   [ADR 0009](docs/adr/0009-weather-service.md),
-  [ADR 0010](docs/adr/0010-sha256-crate.md)
+  [ADR 0010](docs/adr/0010-sha256-crate.md),
+  [ADR 0011](docs/adr/0011-config-and-state-storage.md),
+  [ADR 0012](docs/adr/0012-geocoding-and-timezone-services.md)
 - [AGENTS.md](AGENTS.md)

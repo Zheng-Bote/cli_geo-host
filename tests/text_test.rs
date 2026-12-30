@@ -59,6 +59,7 @@ fn document_with_image(bytes: Vec<u8>, settings: &Settings) -> Result<Document> 
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     ImageConvert.run(&mut doc, &context)?;
     Ok(doc)
@@ -73,6 +74,7 @@ fn document_with_metadata(bytes: Vec<u8>, settings: &Settings) -> Result<Documen
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     Metadata.run(&mut doc, &context)?;
     ImageConvert.run(&mut doc, &context)?;
@@ -87,6 +89,7 @@ fn run_ocr(doc: &mut Document, settings: &Settings, reader: &dyn TextReader) -> 
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     OcrText.run(doc, &context)?;
     Ok(())
@@ -103,6 +106,7 @@ fn redacted_image(bytes: Vec<u8>, reader: &dyn TextReader) -> Result<ImageData> 
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     OcrText.run(&mut doc, &context)?;
     FaceDetection.run(&mut doc, &context)?;

@@ -238,6 +238,12 @@ pub struct TimelineRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timezone: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone_source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone_attribution: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone_license: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
 
@@ -250,6 +256,9 @@ impl TimelineRecord {
             precision: None,
             utc_offset: None,
             timezone: None,
+            timezone_source: None,
+            timezone_attribution: None,
+            timezone_license: None,
             source: None,
         }
     }

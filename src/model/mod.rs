@@ -23,7 +23,13 @@ pub use record::{
     ThumbnailsRecord, TimePrecision, TimelineRecord, WeatherRecord, WeatherStatus, SCHEMA_VERSION,
     TAG_MODEL_NAME, WEATHER_ATTRIBUTION, WEATHER_LICENSE, WEATHER_SOURCE, WEATHER_URL,
 };
-pub use settings::{Settings, ThumbnailFormat, DEFAULT_GEOCODER_URL, DEFAULT_SIZES};
+pub use settings::{
+    default_user_agent, CacheConfig, NominatimConfig, Settings, ThumbnailFormat,
+    TimezoneServiceConfig, DEFAULT_GEOCODER_URL, DEFAULT_NOMINATIM_DAILY_LIMIT,
+    DEFAULT_NOMINATIM_DELAY_MS, DEFAULT_QUERY_DECIMALS, DEFAULT_SIZES,
+    DEFAULT_TIMEZONE_DAILY_LIMIT, DEFAULT_TIMEZONE_DELAY_MS, DEFAULT_TIMEZONE_URL, MAX_DAILY_LIMIT,
+    MAX_DELAY_MS,
+};
 pub use stage_id::StageId;
 pub use status::Status;
 pub use warning::Warning;

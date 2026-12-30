@@ -1,0 +1,41 @@
+# Beispielkonfiguration für flagged_thumbs (ADR 0011, ADR 0012).
+# Kopieren nach `flagged_thumbs.toml` oder per `--config <Datei>` übergeben.
+# Kommandozeilenoptionen (--geocoder-url, --gps-decimals, --timezone, --offline)
+# überschreiben die entsprechenden Einstellungen dieser Datei.
+
+[nominatim]
+# Reverse-Geocoding-Endpunkt (nur https://, ohne Query/Fragment/Zugangsdaten).
+url = "https://nominatim.openstreetmap.org/reverse"
+# Eindeutige Anwendungskennung im HTTP-Header `User-Agent`.
+user_agent = "flagged_thumbs/0.1.0 (+https://example.org/photos)"
+# Optionaler Kontakt/Benutzer für Nominatim (wird als Query-Parameter `email` gesendet;
+# erscheint nie in web/*.json oder in der Cache-Datei).
+user = ""
+# Maximale Anzahl Nominatim-Anfragen pro UTC-Tag (0 = nur Cache, max. 100000).
+daily_limit = 500
+# Mindestabstand in Sekunden zwischen Ende einer Anfrage und Beginn der nächsten.
+# Für das öffentliche nominatim.openstreetmap.org gilt mindestens 1.0 Sekunde.
+delay_seconds = 1.0
+
+[timezone]
+# Automatische Zeitzonenermittlung anhand von GPS-Koordinaten (für Fotos ohne EXIF-Offset
+# und ohne --timezone). Nominatim selbst liefert keine Zeitzone.
+enabled = false
+# HTTPS-Zeitzonen-Endpunkt (Vorgabe: GeoNames timezoneJSON über HTTPS).
+url = "https://secure.geonames.org/timezoneJSON"
+# GeoNames-Benutzername (alternativ über die Umgebungsvariable FLAGGED_THUMBS_TIMEZONE_USER).
+username = ""
+# Maximale Anzahl Zeitzonenanfragen pro UTC-Tag (0 = nur Cache, max. 100000).
+daily_limit = 1000
+# Mindestabstand in Sekunden zwischen Zeitzonenanfragen.
+delay_seconds = 0.2
+
+[cache]
+# Persistenter Cache und Tageszähler für Online-Dienste außerhalb von `web/`.
+enabled = true
+# Leer = Standardpfad im Nutzer-Cache-Verzeichnis (z. B. ~/Library/Caches/flagged_thumbs/cache.json
+# oder $XDG_CACHE_HOME/flagged_thumbs/cache.json).
+path = ""
+# Rundung der Koordinaten für Online-Abfragen und Cache-Schlüssel (0 bis 6, Vorgabe: 4 ≈ 11 m).
+# Die veröffentlichten Koordinaten in web/*.json richten sich weiterhin nach --gps-decimals (Vorgabe: 2).
+query_decimals = 4

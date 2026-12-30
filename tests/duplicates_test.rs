@@ -380,6 +380,7 @@ fn result_is_independent_of_finish_order() -> Result<()> {
         faces: &NO_FACES,
         tagger: &first_tagger,
         weather: None,
+        timezone: None,
     };
     let first_report = run_with(
         root,
@@ -401,6 +402,7 @@ fn result_is_independent_of_finish_order() -> Result<()> {
         faces: &NO_FACES,
         tagger: &second_tagger,
         weather: None,
+        timezone: None,
     };
     let second_report = run_with(
         root,
@@ -614,6 +616,7 @@ fn replaced_outputs_are_not_changed() -> Result<()> {
             faces: &NO_FACES,
             tagger: &NO_TAGS,
             weather: None,
+            timezone: None,
         },
     )?;
     assert_eq!(failure, None);

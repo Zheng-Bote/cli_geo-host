@@ -1,4 +1,5 @@
-use crate::model::{Settings, ThumbnailFormat, DEFAULT_GEOCODER_URL};
+use crate::config::{self, validate_https_url, validate_public_nominatim_delay};
+use crate::model::{Settings, ThumbnailFormat};
 use clap::Parser;
 use std::path::PathBuf;
 
@@ -9,15 +10,18 @@ pub struct Cli {
     /// Photo file or folder to process.
     #[arg(value_name = "PHOTO_OR_FOLDER")]
     pub input: PathBuf,
+    /// Optional TOML configuration file (default: flagged_thumbs.toml if present).
+    #[arg(long, value_name = "FILE")]
+    pub config: Option<PathBuf>,
     /// Also process photos in subfolders; each subfolder gets its own web folder.
     #[arg(long)]
     pub recursive: bool,
     /// Disable every network access.
     #[arg(long)]
     pub offline: bool,
-    /// Online reverse geocoder URL (https only).
-    #[arg(long, default_value = DEFAULT_GEOCODER_URL)]
-    pub geocoder_url: String,
+    /// Online reverse geocoder URL (https only; overrides config file).
+    #[arg(long)]
+    pub geocoder_url: Option<String>,
     /// Explicitly skip redaction and create unredacted thumbnails.
     #[arg(long)]
     pub no_redact: bool,
@@ -43,9 +47,29 @@ pub struct Cli {
 }
 
 impl Cli {
-    /// Validates the arguments and builds pipeline settings.
+    /// Validates the arguments, loads the optional configuration file and builds pipeline settings.
     pub fn settings(&self) -> Result<Settings, String> {
-        validate_geocoder_url(&self.geocoder_url)?;
+        let loaded = config::load_for_cli(self.config.as_deref())?;
+        self.build_settings(loaded)
+    }
+
+    /// Like [`Cli::settings`], using custom default config search paths and env override (for tests).
+    pub fn settings_with_defaults(
+        &self,
+        default_paths: &[PathBuf],
+        env_timezone_user: Option<&str>,
+    ) -> Result<Settings, String> {
+        let loaded =
+            config::load_with_search(self.config.as_deref(), default_paths, env_timezone_user)?;
+        self.build_settings(loaded)
+    }
+
+    fn build_settings(&self, mut loaded: config::LoadedConfig) -> Result<Settings, String> {
+        if let Some(url) = &self.geocoder_url {
+            let host = validate_https_url(url, "geocoder URL")?;
+            validate_public_nominatim_delay(&host, loaded.nominatim.delay_ms)?;
+            loaded.nominatim.url.clone_from(url);
+        }
         let sizes = parse_sizes(&self.sizes)?;
         let thumbnail_format = parse_format(&self.format)?;
         if self.gps_decimals > 6 {
@@ -54,10 +78,11 @@ impl Cli {
         if let Some(timezone) = &self.timezone {
             validate_timezone(timezone)?;
         }
+        let geocoder_url = loaded.nominatim.url.clone();
         Ok(Settings {
             recursive: self.recursive,
             offline: self.offline,
-            geocoder_url: self.geocoder_url.clone(),
+            geocoder_url,
             no_redact: self.no_redact,
             sizes,
             thumbnail_format,
@@ -65,6 +90,9 @@ impl Cli {
             timezone: self.timezone.clone(),
             tag_model: self.tag_model.clone(),
             weather: self.weather,
+            nominatim: loaded.nominatim,
+            timezone_service: loaded.timezone_service,
+            cache: loaded.cache,
         })
     }
 }
@@ -106,62 +134,7 @@ fn parse_format(value: &str) -> Result<ThumbnailFormat, String> {
 
 /// Validates the geocoder URL: https only, no credentials, query or fragment.
 pub fn validate_geocoder_url(url: &str) -> Result<(), String> {
-    if url
-        .chars()
-        .any(|character| character.is_whitespace() || character.is_control())
-    {
-        return Err("geocoder URL must not contain whitespace or control characters".to_owned());
-    }
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return Err("geocoder URL must use https".to_owned());
-    };
-    if !scheme.eq_ignore_ascii_case("https") {
-        return Err("geocoder URL must use https".to_owned());
-    }
-    if rest.is_empty() {
-        return Err("geocoder URL has no host".to_owned());
-    }
-    if rest.contains('?') || rest.contains('#') {
-        return Err("geocoder URL must not contain a query or fragment".to_owned());
-    }
-    let authority = rest.split('/').next().unwrap_or("");
-    if authority.is_empty() {
-        return Err("geocoder URL has no host".to_owned());
-    }
-    if authority.contains('@') {
-        return Err("geocoder URL must not contain credentials".to_owned());
-    }
-    if let Some(stripped) = authority.strip_prefix('[') {
-        let Some((host, after)) = stripped.split_once(']') else {
-            return Err("geocoder URL has an invalid IPv6 host".to_owned());
-        };
-        if host.is_empty() {
-            return Err("geocoder URL has no host".to_owned());
-        }
-        if !after.is_empty() {
-            let Some(port) = after.strip_prefix(':') else {
-                return Err("geocoder URL has an invalid port".to_owned());
-            };
-            validate_port(port)?;
-        }
-    } else if let Some((host, port)) = authority.rsplit_once(':') {
-        if host.is_empty() || host.contains(':') {
-            return Err("geocoder URL has an invalid host".to_owned());
-        }
-        validate_port(port)?;
-    } else if authority.is_empty() || authority.contains('[') || authority.contains(']') {
-        return Err("geocoder URL has an invalid host".to_owned());
-    }
-    Ok(())
-}
-
-fn validate_port(port: &str) -> Result<(), String> {
-    if port.is_empty() || !port.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err("geocoder URL has an invalid port".to_owned());
-    }
-    port.parse::<u16>()
-        .map_err(|_| "geocoder URL has an invalid port".to_owned())?;
-    Ok(())
+    validate_https_url(url, "geocoder URL").map(|_| ())
 }
 
 /// Validates an IANA name, `UTC` or a numeric UTC offset like `+02:00`.

@@ -29,9 +29,15 @@ Third-party models embedded in the program (data/models/SOURCES.md):
 Online service:
 - Place names may come from Nominatim, (c) OpenStreetMap contributors, licensed under the ODbL
   (https://www.openstreetmap.org/copyright).
+- Timezones (when enabled via configuration) may come from GeoNames
+  (https://www.geonames.org/), licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/).
 - Weather may come from Open-Meteo (https://open-meteo.com/), licensed under
   CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); only requested
   with --weather.
+
+Third-party Rust libraries:
+- See Cargo.toml and Cargo.lock (including toml 1.2, MIT OR Apache-2.0, ADR 0011).
 
 Test data (not part of the delivery):
 - Apollo 11 crew photo, NASA, public domain (tests/fixtures/photos/SOURCES.md), and images derived

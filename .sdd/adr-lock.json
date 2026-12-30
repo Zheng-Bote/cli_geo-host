@@ -10,6 +10,8 @@
     "docs/adr/0007-detection-models.md": "647aef1034d92bbf6c84c65e8b17cc0cdf923afcdf3493d2ffcfa1efea0371d7",
     "docs/adr/0008-tagging-model.md": "9818b3d4e8103d025c2992d13682ef679864fa2ac9a09de399fca89d83247e15",
     "docs/adr/0009-weather-service.md": "de80ae6d276937b05bfca00ae4edace3893da43799f87796a71ddb7fd66526f0",
-    "docs/adr/0010-sha256-crate.md": "c871e2ca91c75f12954fce0fe35944c986db05fd82ba4bb9c8fab9895a081db4"
+    "docs/adr/0010-sha256-crate.md": "c871e2ca91c75f12954fce0fe35944c986db05fd82ba4bb9c8fab9895a081db4",
+    "docs/adr/0011-config-and-state-storage.md": "3db27b2b0ad7ba67102e4971e884781fd96029507437150b8d463be5f28275c2",
+    "docs/adr/0012-geocoding-and-timezone-services.md": "5d7ae0ca627e8f39bec3619b632250ec37d9261ebbeec6024282ef8a93ea44c7"
   }
 }

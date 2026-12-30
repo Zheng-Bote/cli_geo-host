@@ -1,3 +1,4 @@
+use crate::model::default_user_agent;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -47,16 +48,22 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 /// HTTPS transport with the fixed client settings from ADR 0003.
 pub struct HttpTransport {
     agent: Agent,
+    user_agent: String,
 }
 
 impl HttpTransport {
-    /// Creates the HTTPS-only client with platform certificates.
+    /// Creates the HTTPS-only client with platform certificates and the default User-Agent.
     pub fn new() -> Self {
+        Self::with_user_agent(&default_user_agent())
+    }
+
+    /// Creates the HTTPS-only client with platform certificates and a custom User-Agent.
+    pub fn with_user_agent(user_agent: &str) -> Self {
         let agent = Agent::config_builder()
             .https_only(true)
             .max_redirects(3)
             .timeout_global(Some(Duration::from_secs(5)))
-            .user_agent(concat!("flagged_thumbs/", env!("CARGO_PKG_VERSION")))
+            .user_agent(user_agent)
             .tls_config(
                 TlsConfig::builder()
                     .provider(TlsProvider::Rustls)
@@ -66,7 +73,15 @@ impl HttpTransport {
             )
             .build()
             .new_agent();
-        Self { agent }
+        Self {
+            agent,
+            user_agent: user_agent.to_owned(),
+        }
+    }
+
+    /// Configured `User-Agent` header value sent by this transport.
+    pub fn user_agent(&self) -> &str {
+        &self.user_agent
     }
 }
 
@@ -100,6 +115,20 @@ impl Transport for HttpTransport {
             .read_to_string()
             .map_err(|_| TransportError::Other("response unreadable".to_owned()))
     }
+}
+
+/// Percent-encodes a query parameter value according to RFC 3986 unreserved characters.
+pub(crate) fn encode_query_component(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(*byte));
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut encoded, "%{byte:02X}");
+        }
+    }
+    encoded
 }
 
 /// Monotonic time source and sleep function.
