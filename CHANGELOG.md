@@ -24,8 +24,17 @@
 - Liest Metadaten aus EXIF, bei JPEG zusätzlich aus IPTC und XMP, und übernimmt keine
   absoluten Pfade, Seriennummern und zu genauen Koordinaten.
 - Bestimmt Land, Region, Kreis und Ort zuerst aus eingebetteten GeoNames-Daten und
-  fragt sonst Nominatim mit auf zwei Stellen gerundeten Koordinaten an; `--offline`
-  schaltet jeden Netzzugriff ab.
+  fragt sonst Nominatim über HTTPS an; URL, `User-Agent`, Kontaktkennung (`user`),
+  Tageslimit (`daily_limit`), Pause (`delay_seconds`), persistenter Cache und
+  Abfrage-Rundung (Vorgabe: 4 Nachkommastellen, getrennt von `--gps-decimals` in
+  `web/`) lassen sich über eine optionale TOML-Konfigurationsdatei (`--config`,
+  Vorlage `flagged_thumbs.toml.example`) einstellen; `--offline` schaltet jeden
+  Netzzugriff ab.
+- Ermittelt auf Wunsch über einen konfigurierbaren HTTPS-Zeitzonendienst (Vorgabe:
+  GeoNames `secure.geonames.org/timezoneJSON`) die IANA-Zeitzone aus den
+  GPS-Koordinaten, wenn weder EXIF/XMP noch `--timezone` einen Versatz nennen, und
+  berechnet den historischen UTC-Versatz lokal über `jiff` (damit auch für
+  `--weather` nutzbar).
 - Ergänzt zu jedem Ländercode Flaggen-Emoji, Ländername, Kontinent und Weltregion aus
   Unicode CLDR.
 - Erzeugt höchstens fünf englische Schlagwörter zum Bildinhalt mit

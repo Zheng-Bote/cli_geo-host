@@ -57,18 +57,19 @@ impl Stage for ReverseGeo {
             return Ok(());
         }
 
-        let coord = match QueryCoord::new(latitude, longitude) {
-            Ok(coord) => coord,
-            Err(error) => {
-                doc.add_warning(
-                    StageId::ReverseGeo,
-                    place_error_code(&error),
-                    place_error_message(&error),
-                );
-                doc.set_place(PlaceRecord::empty(Status::Undetermined));
-                return Ok(());
-            }
-        };
+        let coord =
+            match QueryCoord::rounded(latitude, longitude, doc.settings().cache.query_decimals) {
+                Ok(coord) => coord,
+                Err(error) => {
+                    doc.add_warning(
+                        StageId::ReverseGeo,
+                        place_error_code(&error),
+                        place_error_message(&error),
+                    );
+                    doc.set_place(PlaceRecord::empty(Status::Undetermined));
+                    return Ok(());
+                }
+            };
         let Some(service) = ctx.places else {
             doc.add_warning(
                 StageId::ReverseGeo,

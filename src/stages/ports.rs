@@ -18,6 +18,8 @@ pub struct StageContext<'a> {
     pub settings: &'a Settings,
     /// `None` with `--offline` or when no online service is available.
     pub places: Option<&'a dyn PlaceService>,
+    /// `None` when the HTTPS timezone service is disabled or `--offline` is set.
+    pub timezone: Option<&'a dyn TimezoneService>,
     /// Text recognition for this run.
     pub text: &'a dyn TextReader,
     /// Face detection for this run.
@@ -79,26 +81,68 @@ pub trait PlaceService: Sync {
     fn reverse(&self, at: QueryCoord) -> Result<Option<ServicePlace>, PlaceError>;
 }
 
-/// Coordinates rounded to two decimal places before leaving the pipeline.
+/// IANA timezone returned by a configured HTTPS timezone service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimezoneLookup {
+    pub iana: String,
+    pub source: String,
+    pub attribution: Option<String>,
+    pub license: Option<String>,
+}
+
+/// Online HTTPS timezone lookup abstraction.
+pub trait TimezoneService: Sync {
+    /// Looks up the IANA timezone for rounded coordinates.
+    fn lookup(&self, at: QueryCoord) -> Result<Option<TimezoneLookup>, TimezoneError>;
+}
+
+/// Non-fatal failure while querying the online timezone service.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum TimezoneError {
+    #[error("invalid coordinates")]
+    InvalidCoordinates,
+    #[error("timezone service is not configured: {0}")]
+    Unconfigured(String),
+    #[error("timezone request failed: {0}")]
+    Request(String),
+    #[error("timezone response is invalid: {0}")]
+    Response(String),
+    #[error("timezone service is unavailable: {0}")]
+    Unavailable(String),
+    #[error("timezone daily limit reached")]
+    LimitReached,
+    #[error("timezone service refused further requests: {0}")]
+    Blocked(String),
+}
+
+/// Coordinates rounded before leaving the pipeline.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct QueryCoord {
     latitude: f64,
     longitude: f64,
+    decimals: u8,
 }
 
 impl QueryCoord {
-    /// Rounds valid latitude and longitude to two decimal places.
+    /// Rounds valid latitude and longitude to two decimal places (e.g. for Open-Meteo, ADR 0009).
     pub fn new(latitude: f64, longitude: f64) -> Result<Self, PlaceError> {
+        Self::rounded(latitude, longitude, 2)
+    }
+
+    /// Rounds valid latitude and longitude to `decimals` decimal places (`0..=6`, ADR 0012).
+    pub fn rounded(latitude: f64, longitude: f64, decimals: u8) -> Result<Self, PlaceError> {
         if !latitude.is_finite()
             || !longitude.is_finite()
             || !(-90.0..=90.0).contains(&latitude)
             || !(-180.0..=180.0).contains(&longitude)
+            || decimals > 6
         {
             return Err(PlaceError::InvalidCoordinates);
         }
         Ok(Self {
-            latitude: round_two(latitude),
-            longitude: round_two(longitude),
+            latitude: round_decimals(latitude, decimals),
+            longitude: round_decimals(longitude, decimals),
+            decimals,
         })
     }
 
@@ -111,10 +155,31 @@ impl QueryCoord {
     pub fn longitude(&self) -> f64 {
         self.longitude
     }
+
+    /// Number of decimal places this coordinate was rounded to.
+    pub fn decimals(&self) -> u8 {
+        self.decimals
+    }
+
+    /// Formatted latitude with exactly `self.decimals` decimal places.
+    pub fn format_lat(&self) -> String {
+        format!("{:.*}", usize::from(self.decimals), self.latitude)
+    }
+
+    /// Formatted longitude with exactly `self.decimals` decimal places.
+    pub fn format_lon(&self) -> String {
+        format!("{:.*}", usize::from(self.decimals), self.longitude)
+    }
+
+    /// Canonical cache key for this rounded coordinate.
+    pub fn cache_key(&self) -> String {
+        format!("{},{}", self.format_lat(), self.format_lon())
+    }
 }
 
-fn round_two(value: f64) -> f64 {
-    let rounded = (value * 100.0).round() / 100.0;
+fn round_decimals(value: f64, decimals: u8) -> f64 {
+    let factor = 10f64.powi(i32::from(decimals));
+    let rounded = (value * factor).round() / factor;
     if rounded == 0.0 {
         0.0
     } else {

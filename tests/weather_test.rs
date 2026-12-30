@@ -253,6 +253,7 @@ fn run_weather_stage(
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: service,
+        timezone: None,
     };
     Metadata.run(&mut doc, &context)?;
     ImageConvert.run(&mut doc, &context)?;
@@ -635,6 +636,7 @@ fn disabled_without_option_or_offline() -> Result<()> {
             faces: &NO_FACES,
             tagger: &NO_TAGS,
             weather: Some(&service),
+            timezone: None,
         };
         let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
         assert_eq!(report.processed, 1);
@@ -770,6 +772,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: Some(&cold),
+        timezone: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -813,6 +816,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: Some(&warm),
+        timezone: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -842,6 +846,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: Some(&night),
+        timezone: None,
     };
     run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     let first = read_json(&json_path)?;
@@ -860,6 +865,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: Some(&warm),
+        timezone: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -877,6 +883,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: Some(&warm),
+        timezone: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -896,6 +903,7 @@ fn one_request_per_place_and_day_and_limits() -> Result<()> {
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: Some(&warm),
+        timezone: None,
     };
     let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);
@@ -1013,6 +1021,7 @@ fn bad_answers_only_warn() -> Result<()> {
             faces: &NO_FACES,
             tagger: &NO_TAGS,
             weather: Some(&service),
+            timezone: None,
         };
         let report = run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
         assert_eq!(report.processed, 1, "{label}");

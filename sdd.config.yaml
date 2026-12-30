@@ -43,6 +43,7 @@ thresholds:
     #   - cmd/**
 
 exclude:
+  - target/**
   - vendor/**
   - node_modules/**
   - .git/**

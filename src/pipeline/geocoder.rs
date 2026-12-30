@@ -1,37 +1,41 @@
+use super::http::encode_query_component;
 pub use super::http::MAX_RESPONSE_BYTES;
 pub use super::http::{Clock, HttpTransport, SystemClock, Transport, TransportError};
+use super::state::{current_utc_day, ServiceStateStore};
+use crate::model::{NominatimConfig, DEFAULT_NOMINATIM_DAILY_LIMIT};
 use crate::stages::ports::{PlaceError, PlaceService, QueryCoord, ServicePlace};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Minimum time between the end of one request and the start of the next.
+/// Default minimum time between the end of one request and the start of the next.
 pub const MIN_REQUEST_INTERVAL: Duration = Duration::from_secs(1);
-/// Maximum number of HTTP requests per run.
-pub const MAX_REQUESTS: usize = 500;
+/// Default maximum number of HTTP requests per day/run.
+pub const MAX_REQUESTS: usize = DEFAULT_NOMINATIM_DAILY_LIMIT as usize;
 const MAX_NAME_CHARS: usize = 200;
+const SERVICE_KEY: &str = "nominatim";
 
-type CacheKey = (u64, u64);
 type CacheValue = Result<Option<ServicePlace>, PlaceError>;
 
 struct State {
-    cache: HashMap<CacheKey, CacheValue>,
+    cache: HashMap<String, CacheValue>,
     last_finished: Option<Duration>,
-    requests: usize,
     blocked: Option<String>,
 }
 
 /// Caching, rate-limited reverse geocoder implementing [`PlaceService`].
 pub struct Geocoder {
-    endpoint: String,
+    config: NominatimConfig,
+    delay: Duration,
     transport: Arc<dyn Transport>,
     clock: Arc<dyn Clock>,
+    store: Arc<ServiceStateStore>,
     state: Mutex<State>,
 }
 
 impl Geocoder {
-    /// Creates a geocoder using the system clock.
+    /// Creates a geocoder with default limits and an in-memory store using the system clock.
     pub fn new<T>(endpoint: impl Into<String>, transport: T) -> Self
     where
         T: Transport + 'static,
@@ -39,20 +43,41 @@ impl Geocoder {
         Self::with_clock(endpoint, transport, SystemClock::new())
     }
 
-    /// Creates a geocoder with a custom clock and sleep function.
+    /// Creates a geocoder with default limits, an in-memory store and a custom clock.
     pub fn with_clock<T, C>(endpoint: impl Into<String>, transport: T, clock: C) -> Self
     where
         T: Transport + 'static,
         C: Clock + 'static,
     {
+        let config = NominatimConfig {
+            url: endpoint.into(),
+            ..NominatimConfig::default()
+        };
+        let store = Arc::new(ServiceStateStore::in_memory(current_utc_day()));
+        Self::with_config(config, transport, clock, store)
+    }
+
+    /// Creates a geocoder from explicit configuration, clock and persistent state store.
+    pub fn with_config<T, C>(
+        config: NominatimConfig,
+        transport: T,
+        clock: C,
+        store: Arc<ServiceStateStore>,
+    ) -> Self
+    where
+        T: Transport + 'static,
+        C: Clock + 'static,
+    {
+        let delay = Duration::from_millis(config.delay_ms);
         Self {
-            endpoint: endpoint.into(),
+            config,
+            delay,
             transport: Arc::new(transport),
             clock: Arc::new(clock),
+            store,
             state: Mutex::new(State {
                 cache: HashMap::new(),
                 last_finished: None,
-                requests: 0,
                 blocked: None,
             }),
         }
@@ -61,7 +86,7 @@ impl Geocoder {
 
 impl PlaceService for Geocoder {
     fn reverse(&self, at: QueryCoord) -> Result<Option<ServicePlace>, PlaceError> {
-        let key = (at.latitude().to_bits(), at.longitude().to_bits());
+        let key = at.cache_key();
         let mut state = match self.state.lock() {
             Ok(state) => state,
             Err(poisoned) => poisoned.into_inner(),
@@ -69,27 +94,33 @@ impl PlaceService for Geocoder {
         if let Some(cached) = state.cache.get(&key) {
             return cached.clone();
         }
+        if let Some(persisted) = self.store.get_place(&key) {
+            state.cache.insert(key, Ok(persisted.clone()));
+            return Ok(persisted);
+        }
         if let Some(reason) = &state.blocked {
             return Err(PlaceError::Blocked(reason.clone()));
         }
-        if state.requests >= MAX_REQUESTS {
+        if self.store.quota_used(SERVICE_KEY) >= self.config.daily_limit {
             let error = PlaceError::LimitReached;
             state.cache.insert(key, Err(error.clone()));
             return Err(error);
         }
         if let Some(finished) = state.last_finished {
             let elapsed = self.clock.now().saturating_sub(finished);
-            if elapsed < MIN_REQUEST_INTERVAL {
-                self.clock.sleep(MIN_REQUEST_INTERVAL - elapsed);
+            if elapsed < self.delay {
+                self.clock.sleep(self.delay - elapsed);
             }
         }
-        state.requests += 1;
-        let endpoint = self.endpoint.as_str();
-        let latitude = at.latitude();
-        let longitude = at.longitude();
-        let url = format!(
-            "{endpoint}?format=jsonv2&lat={latitude:.2}&lon={longitude:.2}&zoom=13&accept-language=en"
-        );
+        if !self
+            .store
+            .try_consume_quota(SERVICE_KEY, self.config.daily_limit)
+        {
+            let error = PlaceError::LimitReached;
+            state.cache.insert(key, Err(error.clone()));
+            return Err(error);
+        }
+        let url = build_url(&self.config, at);
         let result = self.transport.get(&url);
         state.last_finished = Some(self.clock.now());
         let outcome = match result {
@@ -106,9 +137,25 @@ impl PlaceService for Geocoder {
                 Err(PlaceError::Unavailable("request failed".to_owned()))
             }
         };
+        if let Ok(place) = &outcome {
+            self.store.put_place(key.clone(), place.as_ref());
+        }
         state.cache.insert(key, outcome.clone());
         outcome
     }
+}
+
+fn build_url(config: &NominatimConfig, at: QueryCoord) -> String {
+    let endpoint = config.url.as_str();
+    let lat = at.format_lat();
+    let lon = at.format_lon();
+    let mut url =
+        format!("{endpoint}?format=jsonv2&lat={lat}&lon={lon}&zoom=13&accept-language=en");
+    if let Some(user) = &config.user {
+        url.push_str("&email=");
+        url.push_str(&encode_query_component(user));
+    }
+    url
 }
 
 fn parse_response(body: &str) -> Result<Option<ServicePlace>, PlaceError> {

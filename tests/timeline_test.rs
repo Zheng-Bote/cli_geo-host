@@ -37,6 +37,7 @@ fn run_timeline(
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     Metadata.run(&mut doc, &context)?;
     Timeline.run(&mut doc, &context)?;

@@ -145,6 +145,7 @@ fn tagging_shares_the_model_limit() -> Result<()> {
         faces: &faces,
         tagger: &tags,
         weather: None,
+        timezone: None,
     };
     let report = run_with(root, &settings(), &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, count);
@@ -194,6 +195,7 @@ fn schema_version_stays_one() -> Result<()> {
         faces: &NO_FACES,
         tagger: &SingleTag,
         weather: None,
+        timezone: None,
     };
     let report = run_with(root, &settings(), &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);

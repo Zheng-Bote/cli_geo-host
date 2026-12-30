@@ -97,6 +97,7 @@ fn no_thumbnail_without_no_redact() -> Result<()> {
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     let bytes = fs::read(fixture_path("formats/apollo11.png"))?;
     let mut doc = Document::new("a.png".to_owned(), bytes, None, doc_settings.clone());
@@ -176,6 +177,7 @@ fn no_paths_serials_or_exact_coordinates() -> Result<()> {
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     let mut doc = Document::new("photo.jpg".to_owned(), jpeg.clone(), None, settings.clone());
     Metadata.run(&mut doc, &context)?;
@@ -316,6 +318,7 @@ fn gps_block_without_position() -> Result<()> {
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     let jpeg = jpeg_with_metadata(&base, &metadata)?;
     let mut doc = Document::new("photo.jpg".to_owned(), jpeg, None, settings.clone());

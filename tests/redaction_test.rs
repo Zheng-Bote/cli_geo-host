@@ -100,6 +100,7 @@ fn document_from_bytes(bytes: Vec<u8>, settings: &Settings) -> Result<Document> 
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     ImageConvert.run(&mut doc, &context)?;
     Ok(doc)
@@ -118,6 +119,7 @@ fn apply_recognition_and_redaction(
         faces,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     OcrText.run(doc, &context)?;
     FaceDetection.run(doc, &context)?;
@@ -340,6 +342,7 @@ fn default_run_writes_thumbnails() -> Result<()> {
         faces: &NO_FACES,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     OcrText.run(&mut doc, &context)?;
     FaceDetection.run(&mut doc, &context)?;
@@ -511,6 +514,7 @@ fn failure_yields_json_without_thumbnails() -> Result<()> {
         faces: &failing,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     FaceDetection.run(&mut doc, &context)?;
     assert!(matches!(
@@ -584,6 +588,7 @@ fn no_redact_keeps_image() -> Result<()> {
         faces: &faces,
         tagger: &NO_TAGS,
         weather: None,
+        timezone: None,
     };
     FaceDetection.run(&mut doc, &context)?;
     PrivacyRedact.run(&mut doc, &context)?;

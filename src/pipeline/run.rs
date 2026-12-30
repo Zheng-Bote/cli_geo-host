@@ -1,18 +1,21 @@
 use super::discover::{self, DiscoverError, InputMode};
 use super::duplicates;
 use super::geocoder::Geocoder;
-use super::http::HttpTransport;
+use super::http::{HttpTransport, SystemClock};
 use super::names::{self, NameError};
 use super::order::STAGE_ORDER;
 use super::output::{self, OutputError, WebState};
+use super::state::{self, ServiceStateStore};
 use super::tag_model;
+use super::timezone::TimezoneClient;
 use super::weather::{
     is_archived_day, parse_humidity, parse_precipitation, parse_temperature, parse_wmo_code,
     system_today, OpenMeteo,
 };
+use crate::config;
 use crate::model::{
     Document, Fingerprint, ModelError, PlaceRecord, RecordError, Settings, StageId, WeatherRecord,
-    SCHEMA_VERSION, WEATHER_SOURCE,
+    DEFAULT_GEOCODER_URL, SCHEMA_VERSION, WEATHER_SOURCE,
 };
 use crate::stages::ai_tagging::AiTagging;
 use crate::stages::countryflag::CountryFlag;
@@ -22,8 +25,8 @@ use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
 use crate::stages::metadata::Metadata;
 use crate::stages::ocr_text::OcrText;
 use crate::stages::ports::{
-    FaceFinder, PlaceService, Stage, StageContext, StageError, Tagger, TextReader, Weather,
-    WeatherService,
+    FaceFinder, PlaceService, Stage, StageContext, StageError, Tagger, TextReader, TimezoneService,
+    Weather, WeatherService,
 };
 use crate::stages::privacy_redact::PrivacyRedact;
 use crate::stages::reversegeo::ReverseGeo;
@@ -42,7 +45,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Condvar, Mutex};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::SystemTime;
 use thiserror::Error;
 
@@ -290,6 +293,7 @@ pub struct Services<'a> {
     pub faces: &'a dyn FaceFinder,
     pub tagger: &'a dyn Tagger,
     pub weather: Option<&'a dyn WeatherService>,
+    pub timezone: Option<&'a dyn TimezoneService>,
 }
 
 /// Runs the pipeline on one input path, reporting each finished photo to `on_photo`.
@@ -310,6 +314,7 @@ where
         faces: &faces,
         tagger: &*tagger,
         weather: None,
+        timezone: None,
     };
     let mut report = run_discovered(input, discovery, settings, on_photo, &services)?;
     if let Some(notice) = notice {
@@ -380,12 +385,60 @@ where
         .map(|value| value.get())
         .unwrap_or(1)
         .min(photo_count);
+    let mut state_notices = Vec::new();
+    let state_store = if !settings.offline && settings.cache.enabled {
+        let state_path = settings
+            .cache
+            .path
+            .clone()
+            .or_else(config::default_cache_path);
+        match state_path {
+            Some(path) => {
+                let (store, notice) = ServiceStateStore::open(path, state::current_utc_day());
+                if let Some(notice) = notice {
+                    state_notices.push(notice);
+                }
+                Arc::new(store)
+            }
+            None => Arc::new(ServiceStateStore::in_memory(state::current_utc_day())),
+        }
+    } else {
+        Arc::new(ServiceStateStore::in_memory(state::current_utc_day()))
+    };
     let geocoder = if settings.offline {
         None
     } else {
-        let transport = HttpTransport::new();
-        let endpoint = settings.geocoder_url.clone();
-        Some(Geocoder::new(endpoint, transport))
+        let mut nominatim = settings.nominatim.clone();
+        if settings.geocoder_url != DEFAULT_GEOCODER_URL && settings.geocoder_url != nominatim.url {
+            nominatim.url = settings.geocoder_url.clone();
+        }
+        let transport = HttpTransport::with_user_agent(&nominatim.user_agent);
+        Some(Geocoder::with_config(
+            nominatim,
+            transport,
+            SystemClock::new(),
+            Arc::clone(&state_store),
+        ))
+    };
+    let timezone_client =
+        if !settings.offline && settings.timezone_service.enabled && services.timezone.is_none() {
+            let transport = HttpTransport::with_user_agent(&settings.nominatim.user_agent);
+            Some(TimezoneClient::new(
+                settings.timezone_service.clone(),
+                transport,
+                Arc::clone(&state_store),
+            ))
+        } else {
+            None
+        };
+    let timezone: Option<&dyn TimezoneService> = if !settings.offline {
+        services.timezone.or_else(|| {
+            timezone_client
+                .as_ref()
+                .map(|service| service as &dyn TimezoneService)
+        })
+    } else {
+        None
     };
     let open_meteo = if settings.weather && !settings.offline && services.weather.is_none() {
         Some(OpenMeteo::new(HttpTransport::new()))
@@ -428,8 +481,9 @@ where
                 let Some(path) = next else {
                     break;
                 };
-                let finished =
-                    process_photo(&path, settings, budgets, places, weather, slots, services);
+                let finished = process_photo(
+                    &path, settings, budgets, places, timezone, weather, slots, services,
+                );
                 if sender.send(finished).is_err() {
                     break;
                 }
@@ -443,6 +497,12 @@ where
         }
         finished
     });
+
+    if !settings.offline {
+        if let Err(error) = state_store.save() {
+            state_notices.push(format!("cannot save cache state: {error}"));
+        }
+    }
 
     let mut without_thumbnails = 0usize;
     let mut participants = Vec::new();
@@ -469,7 +529,7 @@ where
             participants.push(participant);
         }
     }
-    let mut notices = Vec::new();
+    let mut notices = state_notices;
     if participants.len() >= 2 {
         participants.sort_by(|left, right| left.1.cmp(&right.1));
         let entries: Vec<duplicates::Entry> = participants
@@ -514,17 +574,24 @@ fn patch_photo(photo: &Path, matches: &duplicates::Matches) -> Result<(), String
     duplicates::apply_matches(&web, name, &json_name, matches)
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal worker entry passes run-scoped services directly"
+)]
 fn process_photo(
     path: &Path,
     settings: &Settings,
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
+    timezone: Option<&dyn TimezoneService>,
     weather: Option<&dyn WeatherService>,
     slots: &ModelSlots,
     services: &Services<'_>,
 ) -> FinishedPhoto {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        process_photo_attempt(path, settings, budgets, places, weather, slots, services)
+        process_photo_attempt(
+            path, settings, budgets, places, timezone, weather, slots, services,
+        )
     }));
     match result {
         Ok(Ok((message, fingerprint))) => FinishedPhoto {
@@ -564,11 +631,16 @@ fn process_photo(
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal photo runner receives run-scoped budgets and services"
+)]
 fn process_photo_attempt(
     path: &Path,
     settings: &Settings,
     budgets: &Budgets,
     places: Option<&dyn PlaceService>,
+    timezone: Option<&dyn TimezoneService>,
     weather: Option<&dyn WeatherService>,
     slots: &ModelSlots,
     services: &Services<'_>,
@@ -590,6 +662,7 @@ fn process_photo_attempt(
     let context = StageContext {
         settings,
         places,
+        timezone,
         text: services.text,
         faces: services.faces,
         tagger: services.tagger,
