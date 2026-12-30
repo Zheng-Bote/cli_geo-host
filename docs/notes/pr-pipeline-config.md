@@ -1,6 +1,6 @@
 # feat: Konfigurierbare Modelle, Schlagwörter, Wetter und Schwärzung
 
-Closes #<Issue-Nummer>
+Closes #13
 
 ## Inhalt
 
