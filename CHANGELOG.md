@@ -21,9 +21,16 @@
   SHA-256-Prüfung, Fallback auf eingebettete Modelle), `[ai_tagging]` (`enabled`,
   `min_confidence`, `max_tags`) und `[weather]` (`enabled`) über `flagged_thumbs.toml`.
 - Schreibt auf ausdrücklichen Opt-in (`--write-original` oder `[writeback].enabled = true`)
-  Adressdaten (englisch und lokal), Zeitzone, Kontinent/Ländercode/Flagge und
-  Schlagwörter (Keywords) verlustfrei und atomar in reinem Rust ins Original zurück
-  (JPEG XMP+IPTC, PNG XMP, WebP XMP); ohne Opt-in bleiben Originale bytegleich.
+  Adressdaten (englisch und lokal), Zeitzone, Kontinent/Ländercode/Flagge,
+  Schlagwörter (Keywords) und generierte Bildbeschreibungen verlustfrei und atomar in
+  reinem Rust ins Original zurück (JPEG XMP+IPTC, PNG XMP, WebP XMP); ohne Opt-in
+  bleiben Originale bytegleich.
+- Generiert auf ausdrücklichen Opt-in (`--describe` oder `[description].enabled = true`)
+  fehlende Bildbeschreibungen über einen lokalen Vision-Language-Model-Server —
+  standardmäßig **oMLX** unter macOS (`http://127.0.0.1:8000`) und **Ollama** sonst
+  (`http://127.0.0.1:11434`), mit konfigurierbarem Modell oder automatischer
+  Vision-Modellwahl, Loopback-HTTP-Beschränkung (`https://` für andere Hosts) und
+  Schutz bestehender Beschreibungen aus EXIF/IPTC/XMP.
 - Liest Texte im Bild und schreibt sie bereinigt ins JSON, unsichere Lesungen nicht;
   Texte, die als Kennzeichen gelten, fehlen dort.
 - Nennt im JSON die Anzahl der Gesichter und der Kennzeichen, ohne Positionen und

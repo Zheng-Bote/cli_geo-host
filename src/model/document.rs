@@ -1,8 +1,8 @@
 use super::record::{
-    CountRecord, CountryRecord, DuplicatesRecord, FileRecord, GeneratorRecord, LocationRecord,
-    MetadataRecord, PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord, RedactionStatus,
-    TagsRecord, TextRecord, ThumbnailItem, ThumbnailsRecord, TimelineRecord, WeatherRecord,
-    WeatherStatus, SCHEMA_VERSION,
+    CountRecord, CountryRecord, DescriptionRecord, DuplicatesRecord, FileRecord, GeneratorRecord,
+    LocationRecord, MetadataRecord, PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord,
+    RedactionStatus, TagsRecord, TextRecord, ThumbnailItem, ThumbnailsRecord, TimelineRecord,
+    WeatherRecord, WeatherStatus, SCHEMA_VERSION,
 };
 use super::{Fingerprint, ImageFormat, Settings, StageId, Status, ThumbnailFormat, Warning};
 use image::GenericImageView;
@@ -239,6 +239,7 @@ pub struct Document {
     metadata_status: Status,
     camera_make: Option<String>,
     camera_model: Option<String>,
+    description: DescriptionRecord,
     raw_exif: BTreeMap<String, serde_json::Value>,
     raw_iptc: BTreeMap<String, serde_json::Value>,
     raw_xmp: BTreeMap<String, serde_json::Value>,
@@ -295,6 +296,7 @@ impl Document {
             metadata_status: Status::Undetermined,
             camera_make: None,
             camera_model: None,
+            description: DescriptionRecord::empty(Status::None),
             raw_exif: BTreeMap::new(),
             raw_iptc: BTreeMap::new(),
             raw_xmp: BTreeMap::new(),
@@ -389,6 +391,11 @@ impl Document {
     /// Camera model after privacy cleanup.
     pub fn camera_model(&self) -> Option<&str> {
         self.camera_model.as_deref()
+    }
+
+    /// Resolved or generated photo description.
+    pub fn description(&self) -> &DescriptionRecord {
+        &self.description
     }
 
     /// Status of the location section.
@@ -574,6 +581,10 @@ impl Document {
         self.camera_model = model;
     }
 
+    pub(crate) fn set_description(&mut self, description: DescriptionRecord) {
+        self.description = description;
+    }
+
     pub(crate) fn set_raw_metadata(
         &mut self,
         exif: BTreeMap<String, serde_json::Value>,
@@ -749,6 +760,7 @@ impl Document {
                     xmp: self.raw_xmp.clone(),
                 },
             },
+            description: Some(self.description.clone()),
             location: LocationRecord {
                 status: self.location_status,
                 latitude: self.exact_latitude.map(|v| round_coord(v, decimals)),

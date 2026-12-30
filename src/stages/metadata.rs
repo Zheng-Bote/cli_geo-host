@@ -2,7 +2,7 @@ use super::ports::{Stage, StageContext, StageError};
 use crate::model::cleanup::{
     holds_serial, name_is_dropped, sanitize_text, Cleanup, MIN_SERIAL_CHARS,
 };
-use crate::model::{Document, RawTimeData, StageId, Status};
+use crate::model::{DescriptionRecord, Document, RawTimeData, StageId, Status};
 use exif::{In, Reader as ExifReader, Tag, Value};
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesStart, Event};
@@ -43,6 +43,7 @@ struct Extracted {
     status: Status,
     camera_make: Option<String>,
     camera_model: Option<String>,
+    description: Option<String>,
     raw_exif: BTreeMap<String, serde_json::Value>,
     raw_iptc: BTreeMap<String, serde_json::Value>,
     raw_xmp: BTreeMap<String, serde_json::Value>,
@@ -75,6 +76,16 @@ impl Stage for Metadata {
         let extracted = extract(doc.original_bytes(), doc.settings().gps_decimals);
         doc.set_metadata_status(extracted.status);
         doc.set_camera(extracted.camera_make, extracted.camera_model);
+        let description = match extracted.description {
+            Some(text) => DescriptionRecord {
+                status: Status::Found,
+                text: Some(text),
+                source: Some("metadata".to_owned()),
+                model: None,
+            },
+            None => DescriptionRecord::empty(Status::None),
+        };
+        doc.set_description(description);
         doc.set_raw_metadata(extracted.raw_exif, extracted.raw_iptc, extracted.raw_xmp);
         doc.set_location(
             extracted.location_status,
@@ -100,6 +111,7 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
     let mut exif_entries = Vec::new();
     let mut camera_make_raw = None;
     let mut camera_model_raw = None;
+    let mut exif_description_raw = None;
     let mut coords = None;
     let mut altitude = None;
     let mut gps_state = GpsState::Absent;
@@ -137,6 +149,7 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
             }
             camera_make_raw = exif_ascii_field(&exif_data, Tag::Make);
             camera_model_raw = exif_ascii_field(&exif_data, Tag::Model);
+            exif_description_raw = exif_ascii_field(&exif_data, Tag::ImageDescription);
             times.exif_date_time_original = exif_ascii_field(&exif_data, Tag::DateTimeOriginal);
             times.exif_offset_time_original = exif_ascii_field(&exif_data, Tag::OffsetTimeOriginal);
             times.exif_date_time_digitized = exif_ascii_field(&exif_data, Tag::DateTimeDigitized);
@@ -245,6 +258,21 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
         || times.exif_date_time.is_some()
         || times.xmp_create_date.is_some();
 
+    let iptc_description_raw = iptc_entries
+        .iter()
+        .find(|entry| entry.key == "Caption-Abstract")
+        .and_then(|entry| match &entry.value {
+            RawValue::Text(text) if !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        });
+    let xmp_description_raw = xmp_entries
+        .iter()
+        .find(|entry| is_xmp_description_key(&entry.key))
+        .and_then(|entry| match &entry.value {
+            RawValue::Text(text) if !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        });
+
     let mut read_count = 0usize;
     let cleanup = Cleanup::new(&serials, coords, gps_decimals);
     let mut raw_exif = BTreeMap::new();
@@ -277,6 +305,9 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
 
     let camera_make = camera_cleanup(camera_make_raw, &cleanup);
     let camera_model = camera_cleanup(camera_model_raw, &cleanup);
+    let description = camera_cleanup(exif_description_raw, &cleanup)
+        .or_else(|| camera_cleanup(iptc_description_raw, &cleanup))
+        .or_else(|| camera_cleanup(xmp_description_raw, &cleanup));
     let status = if had_content {
         Status::Found
     } else if !warnings.is_empty() {
@@ -297,6 +328,7 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
         status,
         camera_make,
         camera_model,
+        description,
         raw_exif,
         raw_iptc,
         raw_xmp,
@@ -817,6 +849,16 @@ fn local_xmp_name(key: &str) -> &str {
     let last = key.rsplit('/').next().unwrap_or(key);
     let last = last.strip_prefix('@').unwrap_or(last);
     last.rsplit(':').next().unwrap_or(last)
+}
+
+fn is_xmp_description_key(key: &str) -> bool {
+    let last = key.rsplit('/').next().unwrap_or(key);
+    if last.starts_with('@') {
+        return false;
+    }
+    key.split('/').any(|segment| {
+        !segment.starts_with('@') && local_xmp_name(segment).eq_ignore_ascii_case("description")
+    })
 }
 
 fn push_entry(entries: &mut Vec<RawEntry>, entry: RawEntry, truncated: &mut bool) {

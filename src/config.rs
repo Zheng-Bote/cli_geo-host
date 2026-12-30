@@ -1,14 +1,16 @@
 //! TOML configuration file loader and validator (ADR 0011, ADR 0012).
 
 use crate::model::{
-    default_user_agent, AiTaggingConfig, CacheConfig, ModelsConfig, NominatimConfig,
-    PrivacyRedactConfig, RedactionStyle, TimezoneServiceConfig, WeatherConfig, WritebackConfig,
-    DEFAULT_AI_TAG_MAX_TAGS, DEFAULT_AI_TAG_MIN_CONFIDENCE_BP, DEFAULT_GEOCODER_URL,
+    default_user_agent, AiTaggingConfig, CacheConfig, DescriptionBackend, DescriptionConfig,
+    ModelsConfig, NominatimConfig, PrivacyRedactConfig, RedactionStyle, TimezoneServiceConfig,
+    WeatherConfig, WritebackConfig, DEFAULT_AI_TAG_MAX_TAGS, DEFAULT_AI_TAG_MIN_CONFIDENCE_BP,
+    DEFAULT_DESCRIPTION_MAX_DIMENSION, DEFAULT_DESCRIPTION_TIMEOUT_SECS, DEFAULT_GEOCODER_URL,
     DEFAULT_NOMINATIM_DAILY_LIMIT, DEFAULT_NOMINATIM_DELAY_MS, DEFAULT_QUERY_DECIMALS,
     DEFAULT_REDACT_BLOCK_SIZE, DEFAULT_REDACT_BLUR_SIGMA_TENTHS, DEFAULT_TIMEZONE_DAILY_LIMIT,
     DEFAULT_TIMEZONE_DELAY_MS, DEFAULT_TIMEZONE_URL, MAX_AI_TAG_COUNT, MAX_DAILY_LIMIT,
-    MAX_DELAY_MS, MAX_REDACT_BLOCK_SIZE, MAX_REDACT_BLUR_SIGMA_TENTHS, MIN_REDACT_BLOCK_SIZE,
-    MIN_REDACT_BLUR_SIGMA_TENTHS,
+    MAX_DELAY_MS, MAX_DESCRIPTION_MAX_DIMENSION, MAX_DESCRIPTION_TIMEOUT_SECS,
+    MAX_REDACT_BLOCK_SIZE, MAX_REDACT_BLUR_SIGMA_TENTHS, MIN_DESCRIPTION_MAX_DIMENSION,
+    MIN_DESCRIPTION_TIMEOUT_SECS, MIN_REDACT_BLOCK_SIZE, MIN_REDACT_BLUR_SIGMA_TENTHS,
 };
 use serde::Deserialize;
 use std::env;
@@ -21,6 +23,9 @@ pub const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 
 /// Environment variable overriding `[timezone].username`.
 pub const ENV_TIMEZONE_USER: &str = "FLAGGED_THUMBS_TIMEZONE_USER";
+
+/// Environment variable overriding `[description].api_key`.
+pub const ENV_DESCRIPTION_API_KEY: &str = "FLAGGED_THUMBS_DESCRIPTION_API_KEY";
 
 /// Public Nominatim host that enforces at least 1.0 s delay between requests.
 pub const PUBLIC_NOMINATIM_HOST: &str = "nominatim.openstreetmap.org";
@@ -41,6 +46,7 @@ pub struct LoadedConfig {
     pub weather: WeatherConfig,
     pub privacy_redact: PrivacyRedactConfig,
     pub writeback: WritebackConfig,
+    pub description: DescriptionConfig,
     pub loaded_from: Option<PathBuf>,
 }
 
@@ -55,6 +61,7 @@ struct RawConfig {
     weather: Option<RawWeather>,
     privacy_redact: Option<RawPrivacyRedact>,
     writeback: Option<RawWriteback>,
+    description: Option<RawDescription>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,13 +136,32 @@ struct RawWriteback {
     timezone: Option<bool>,
     country_flag: Option<bool>,
     keywords: Option<bool>,
+    description: Option<bool>,
     overwrite: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawDescription {
+    enabled: Option<bool>,
+    backend: Option<String>,
+    url: Option<String>,
+    model: Option<String>,
+    api_key: Option<String>,
+    max_dimension: Option<u32>,
+    timeout_seconds: Option<u64>,
 }
 
 /// Loads configuration from `explicit` (mandatory if provided) or from default search paths.
 pub fn load_for_cli(explicit: Option<&Path>) -> Result<LoadedConfig, String> {
     let env_tz_user = env_non_empty(ENV_TIMEZONE_USER);
-    load_with_search(explicit, &default_config_paths(), env_tz_user.as_deref())
+    let env_desc_key = env_non_empty(ENV_DESCRIPTION_API_KEY);
+    let mut loaded = load_with_search(explicit, &default_config_paths(), env_tz_user.as_deref())?;
+    if let Some(key) = env_desc_key {
+        validate_header_or_param(&key, "description.api_key")?;
+        loaded.description.api_key = Some(key);
+    }
+    Ok(loaded)
 }
 
 /// Loads configuration using caller-supplied default search paths and optional env override.
@@ -180,6 +206,7 @@ pub fn parse_toml(text: &str) -> Result<LoadedConfig, String> {
     let weather = build_weather(raw.weather);
     let privacy_redact = build_privacy_redact(raw.privacy_redact)?;
     let writeback = build_writeback(raw.writeback);
+    let description = build_description(raw.description)?;
 
     Ok(LoadedConfig {
         nominatim,
@@ -190,6 +217,7 @@ pub fn parse_toml(text: &str) -> Result<LoadedConfig, String> {
         weather,
         privacy_redact,
         writeback,
+        description,
         loaded_from: None,
     })
 }
@@ -431,8 +459,156 @@ fn build_writeback(raw: Option<RawWriteback>) -> WritebackConfig {
         timezone: raw.timezone.unwrap_or(true),
         country_flag: raw.country_flag.unwrap_or(true),
         keywords: raw.keywords.unwrap_or(true),
+        description: raw.description.unwrap_or(true),
         overwrite: raw.overwrite.unwrap_or(false),
     }
+}
+
+fn build_description(raw: Option<RawDescription>) -> Result<DescriptionConfig, String> {
+    let Some(raw) = raw else {
+        return Ok(DescriptionConfig::default());
+    };
+    let enabled = raw.enabled.unwrap_or(false);
+    let backend = match raw.backend.as_deref() {
+        None => DescriptionBackend::Auto,
+        Some(value) => match value.trim().to_ascii_lowercase().as_str() {
+            "auto" => DescriptionBackend::Auto,
+            "omlx" => DescriptionBackend::Omlx,
+            "ollama" => DescriptionBackend::Ollama,
+            other => {
+                return Err(format!(
+                    "invalid description.backend '{other}'; expected auto, omlx or ollama"
+                ));
+            }
+        },
+    };
+    let url = match raw.url {
+        Some(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                validate_vlm_url(trimmed, "description.url")?;
+                Some(trimmed.trim_end_matches('/').to_owned())
+            }
+        }
+        None => None,
+    };
+    let model = match raw.model {
+        Some(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                validate_header_or_param(trimmed, "description.model")?;
+                Some(trimmed.to_owned())
+            }
+        }
+        None => None,
+    };
+    let api_key = match raw.api_key {
+        Some(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                validate_header_or_param(trimmed, "description.api_key")?;
+                Some(trimmed.to_owned())
+            }
+        }
+        None => None,
+    };
+    let max_dimension = raw
+        .max_dimension
+        .unwrap_or(DEFAULT_DESCRIPTION_MAX_DIMENSION);
+    if !(MIN_DESCRIPTION_MAX_DIMENSION..=MAX_DESCRIPTION_MAX_DIMENSION).contains(&max_dimension) {
+        return Err(format!(
+            "description.max_dimension must be between {MIN_DESCRIPTION_MAX_DIMENSION} and {MAX_DESCRIPTION_MAX_DIMENSION}"
+        ));
+    }
+    let timeout_seconds = raw
+        .timeout_seconds
+        .unwrap_or(DEFAULT_DESCRIPTION_TIMEOUT_SECS);
+    if !(MIN_DESCRIPTION_TIMEOUT_SECS..=MAX_DESCRIPTION_TIMEOUT_SECS).contains(&timeout_seconds) {
+        return Err(format!(
+            "description.timeout_seconds must be between {MIN_DESCRIPTION_TIMEOUT_SECS} and {MAX_DESCRIPTION_TIMEOUT_SECS}"
+        ));
+    }
+    Ok(DescriptionConfig {
+        enabled,
+        backend,
+        url,
+        model,
+        api_key,
+        max_dimension,
+        timeout_seconds,
+    })
+}
+
+/// Validates a VLM service URL (ADR 0015): `http://` is permitted exclusively for loopback hosts
+/// (`127.0.0.1`, `localhost`, `[::1]`); all other hosts require `https://`.
+pub fn validate_vlm_url(url: &str, label: &str) -> Result<String, String> {
+    if url
+        .chars()
+        .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return Err(format!(
+            "{label} must not contain whitespace or control characters"
+        ));
+    }
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return Err(format!("{label} must include http:// or https://"));
+    };
+    let is_http = scheme.eq_ignore_ascii_case("http");
+    let is_https = scheme.eq_ignore_ascii_case("https");
+    if !is_http && !is_https {
+        return Err(format!("{label} must use https (or http on loopback)"));
+    }
+    if rest.is_empty() {
+        return Err(format!("{label} has no host"));
+    }
+    if rest.contains('?') || rest.contains('#') {
+        return Err(format!("{label} must not contain a query or fragment"));
+    }
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty() {
+        return Err(format!("{label} has no host"));
+    }
+    if authority.contains('@') {
+        return Err(format!("{label} must not contain credentials"));
+    }
+    let host = if let Some(stripped) = authority.strip_prefix('[') {
+        let Some((host, after)) = stripped.split_once(']') else {
+            return Err(format!("{label} has an invalid IPv6 host"));
+        };
+        if host.is_empty() {
+            return Err(format!("{label} has no host"));
+        }
+        if !after.is_empty() {
+            let Some(port) = after.strip_prefix(':') else {
+                return Err(format!("{label} has an invalid port"));
+            };
+            validate_port(port, label)?;
+        }
+        host
+    } else if let Some((host, port)) = authority.rsplit_once(':') {
+        if host.is_empty() || host.contains(':') {
+            return Err(format!("{label} has an invalid host"));
+        }
+        validate_port(port, label)?;
+        host
+    } else if authority.contains('[') || authority.contains(']') {
+        return Err(format!("{label} has an invalid host"));
+    } else {
+        authority
+    };
+    let lower = host.to_ascii_lowercase();
+    if is_http && !matches!(lower.as_str(), "127.0.0.1" | "localhost" | "::1") {
+        return Err(format!(
+            "{label} may use http only for loopback (127.0.0.1, localhost, [::1]); use https for '{lower}'"
+        ));
+    }
+    Ok(lower)
 }
 
 fn read_config_file(path: &Path, is_explicit: bool) -> Result<String, String> {

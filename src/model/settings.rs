@@ -51,6 +51,22 @@ pub const DEFAULT_REDACT_BLUR_SIGMA_TENTHS: u16 = 240;
 pub const MIN_REDACT_BLUR_SIGMA_TENTHS: u16 = 10;
 pub const MAX_REDACT_BLUR_SIGMA_TENTHS: u16 = 1000;
 
+/// Default oMLX loopback base URL (macOS default, ADR 0015).
+pub const DEFAULT_OMLX_URL: &str = "http://127.0.0.1:8000";
+
+/// Default Ollama loopback base URL (non-macOS default, ADR 0015).
+pub const DEFAULT_OLLAMA_URL: &str = "http://127.0.0.1:11434";
+
+/// Default maximum image edge length sent to the VLM (ADR 0015).
+pub const DEFAULT_DESCRIPTION_MAX_DIMENSION: u32 = 1280;
+pub const MIN_DESCRIPTION_MAX_DIMENSION: u32 = 256;
+pub const MAX_DESCRIPTION_MAX_DIMENSION: u32 = 2048;
+
+/// Default VLM HTTP timeout in seconds (ADR 0015).
+pub const DEFAULT_DESCRIPTION_TIMEOUT_SECS: u64 = 120;
+pub const MIN_DESCRIPTION_TIMEOUT_SECS: u64 = 5;
+pub const MAX_DESCRIPTION_TIMEOUT_SECS: u64 = 600;
+
 /// Default thumbnail sizes in pixels along the longest side.
 pub const DEFAULT_SIZES: [u32; 3] = [128, 512, 1024];
 
@@ -179,6 +195,7 @@ pub struct WritebackConfig {
     pub timezone: bool,
     pub country_flag: bool,
     pub keywords: bool,
+    pub description: bool,
     pub overwrite: bool,
 }
 
@@ -190,7 +207,97 @@ impl Default for WritebackConfig {
             timezone: true,
             country_flag: true,
             keywords: true,
+            description: true,
             overwrite: false,
+        }
+    }
+}
+
+/// Configured VLM backend choice for generating missing photo descriptions (ADR 0015).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DescriptionBackend {
+    #[default]
+    Auto,
+    Omlx,
+    Ollama,
+}
+
+/// Concrete VLM backend after platform resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ResolvedDescriptionBackend {
+    Omlx,
+    Ollama,
+}
+
+impl ResolvedDescriptionBackend {
+    /// Source identifier written into the JSON record.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Omlx => "omlx",
+            Self::Ollama => "ollama",
+        }
+    }
+
+    /// Default loopback base URL of this backend.
+    pub const fn default_url(self) -> &'static str {
+        match self {
+            Self::Omlx => DEFAULT_OMLX_URL,
+            Self::Ollama => DEFAULT_OLLAMA_URL,
+        }
+    }
+}
+
+impl DescriptionBackend {
+    /// Resolves `Auto` to `Omlx` on macOS and `Ollama` on all other platforms.
+    pub const fn resolve(self) -> ResolvedDescriptionBackend {
+        match self {
+            Self::Omlx => ResolvedDescriptionBackend::Omlx,
+            Self::Ollama => ResolvedDescriptionBackend::Ollama,
+            Self::Auto => {
+                if cfg!(target_os = "macos") {
+                    ResolvedDescriptionBackend::Omlx
+                } else {
+                    ResolvedDescriptionBackend::Ollama
+                }
+            }
+        }
+    }
+}
+
+/// Settings for optional local VLM photo description generation (ADR 0015).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DescriptionConfig {
+    pub enabled: bool,
+    pub backend: DescriptionBackend,
+    pub url: Option<String>,
+    pub model: Option<String>,
+    pub api_key: Option<String>,
+    pub max_dimension: u32,
+    pub timeout_seconds: u64,
+}
+
+impl DescriptionConfig {
+    /// Effective base URL (configured URL or default URL of the resolved backend).
+    pub fn effective_url(&self) -> String {
+        let raw = self
+            .url
+            .as_deref()
+            .unwrap_or_else(|| self.backend.resolve().default_url());
+        raw.trim_end_matches('/').to_owned()
+    }
+}
+
+impl Default for DescriptionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            backend: DescriptionBackend::Auto,
+            url: None,
+            model: None,
+            api_key: None,
+            max_dimension: DEFAULT_DESCRIPTION_MAX_DIMENSION,
+            timeout_seconds: DEFAULT_DESCRIPTION_TIMEOUT_SECS,
         }
     }
 }
@@ -281,6 +388,7 @@ pub struct Settings {
     pub weather_config: WeatherConfig,
     pub privacy_redact: PrivacyRedactConfig,
     pub writeback: WritebackConfig,
+    pub description: DescriptionConfig,
 }
 
 impl Default for Settings {
@@ -304,6 +412,7 @@ impl Default for Settings {
             weather_config: WeatherConfig::default(),
             privacy_redact: PrivacyRedactConfig::default(),
             writeback: WritebackConfig::default(),
+            description: DescriptionConfig::default(),
         }
     }
 }
