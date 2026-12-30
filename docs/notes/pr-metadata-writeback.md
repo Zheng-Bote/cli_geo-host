@@ -1,6 +1,6 @@
 # feat: Verlustfreies Opt-in-Zurückschreiben von Metadaten ins Original
 
-Closes #<Issue-Nummer>
+Closes #15
 
 ## Inhalt
 
