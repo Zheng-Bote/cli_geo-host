@@ -79,20 +79,32 @@ impl Cli {
             validate_timezone(timezone)?;
         }
         let geocoder_url = loaded.nominatim.url.clone();
+        let no_redact = self.no_redact || !loaded.privacy_redact.enabled;
+        loaded.privacy_redact.enabled = !no_redact;
+        let weather = self.weather || loaded.weather.enabled;
+        loaded.weather.enabled = weather;
+        let tag_model = self
+            .tag_model
+            .clone()
+            .or_else(|| loaded.models.tag_model.clone());
         Ok(Settings {
             recursive: self.recursive,
             offline: self.offline,
             geocoder_url,
-            no_redact: self.no_redact,
+            no_redact,
             sizes,
             thumbnail_format,
             gps_decimals: self.gps_decimals,
             timezone: self.timezone.clone(),
-            tag_model: self.tag_model.clone(),
-            weather: self.weather,
+            tag_model,
+            weather,
             nominatim: loaded.nominatim,
             timezone_service: loaded.timezone_service,
             cache: loaded.cache,
+            models: loaded.models,
+            ai_tagging: loaded.ai_tagging,
+            weather_config: loaded.weather,
+            privacy_redact: loaded.privacy_redact,
         })
     }
 }

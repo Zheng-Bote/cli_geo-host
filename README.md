@@ -62,9 +62,10 @@ web/IMG_1.jpg.128.avif   Thumbnail
 ## Schwärzung
 
 Ohne `--no-redact` entstehen die Thumbnails aus dem geschwärzten Bild: Die Fläche
-jedes erkannten Gesichts und jedes erkannten Kennzeichens wird samt Rand verpixelt.
-An der kürzeren Seite besteht ein Gesicht aus höchstens 6 Blöcken, ein Kennzeichen
-aus höchstens 2.
+jedes erkannten Gesichts und jedes erkannten Kennzeichens wird samt Rand unkenntlich
+gemacht — standardmäßig per Gauß-Weichzeichnung (`blur`, `blur_sigma = 24.0`), über
+`[privacy_redact]` in `flagged_thumbs.toml` umschaltbar auf Verpixelung (`pixelate`,
+Vorgabe `block_size = 16`) oder vollständige Schwärzung (`blackout`).
 
 Scheitert die Erkennung an einem Foto, entsteht für dieses Foto kein Thumbnail. Eine
 Meldung nennt das Foto und den Grund, die Zusammenfassung nennt die Zahl dieser
@@ -230,6 +231,8 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 - [Tech Spec — Schlagwörter, Duplikate und Wetter](docs/design/photo-insights.md)
 - [PRD — Online-Dienste, Cache und GPS-Zeitzone](docs/prd/online-services.md)
 - [Tech Spec — Online-Dienste, Cache und GPS-Zeitzone](docs/design/online-services.md)
+- [PRD — Konfigurierbare Modelle, Schlagwörter, Wetter und Schwärzung](docs/prd/pipeline-config.md)
+- [Tech Spec — Konfigurierbare Modelle, Schlagwörter, Wetter und Schwärzung](docs/design/pipeline-config.md)
 - Architekturentscheidungen: [ADR 0001](docs/adr/0001-image-codecs.md),
   [ADR 0002](docs/adr/0002-offline-geodata.md),
   [ADR 0003](docs/adr/0003-geocoding-service.md),
@@ -241,5 +244,6 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
   [ADR 0009](docs/adr/0009-weather-service.md),
   [ADR 0010](docs/adr/0010-sha256-crate.md),
   [ADR 0011](docs/adr/0011-config-and-state-storage.md),
-  [ADR 0012](docs/adr/0012-geocoding-and-timezone-services.md)
+  [ADR 0012](docs/adr/0012-geocoding-and-timezone-services.md),
+  [ADR 0013](docs/adr/0013-pipeline-stage-configuration.md)
 - [AGENTS.md](AGENTS.md)

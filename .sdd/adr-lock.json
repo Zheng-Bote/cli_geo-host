@@ -12,6 +12,7 @@
     "docs/adr/0009-weather-service.md": "de80ae6d276937b05bfca00ae4edace3893da43799f87796a71ddb7fd66526f0",
     "docs/adr/0010-sha256-crate.md": "c871e2ca91c75f12954fce0fe35944c986db05fd82ba4bb9c8fab9895a081db4",
     "docs/adr/0011-config-and-state-storage.md": "3db27b2b0ad7ba67102e4971e884781fd96029507437150b8d463be5f28275c2",
-    "docs/adr/0012-geocoding-and-timezone-services.md": "5d7ae0ca627e8f39bec3619b632250ec37d9261ebbeec6024282ef8a93ea44c7"
+    "docs/adr/0012-geocoding-and-timezone-services.md": "5d7ae0ca627e8f39bec3619b632250ec37d9261ebbeec6024282ef8a93ea44c7",
+    "docs/adr/0013-pipeline-stage-configuration.md": "78593aa8b78cf328067e7cd548f3ba6acee1775d787ada6077dda987f3f009e2"
   }
 }

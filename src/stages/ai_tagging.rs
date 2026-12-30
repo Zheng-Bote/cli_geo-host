@@ -2,12 +2,12 @@ use super::ports::{Stage, StageContext, StageError};
 use crate::model::{Document, StageId, Status, TagItem, TagsRecord, TAG_MODEL_NAME};
 use crate::stages::ports::VisionError;
 
-/// Maximum number of tags written to JSON.
-pub const MAX_TAGS: usize = 5;
-/// Minimum probability a tag needs to be kept.
+/// Default maximum number of tags written to JSON.
+pub const MAX_TAGS: usize = crate::model::DEFAULT_AI_TAG_MAX_TAGS;
+/// Default minimum probability a tag needs to be kept.
 pub const MIN_CONFIDENCE: f32 = 0.10;
 
-/// The `ai-tagging` stage: keeps up to five label probabilities above the threshold.
+/// The `ai-tagging` stage: keeps up to the configured number of label probabilities above the threshold.
 pub struct AiTagging;
 
 impl Stage for AiTagging {
@@ -16,19 +16,30 @@ impl Stage for AiTagging {
     }
 
     fn run(&self, doc: &mut Document, ctx: &StageContext) -> Result<(), StageError> {
+        if !doc.settings().ai_tagging.enabled {
+            doc.set_tags(TagsRecord::empty(Status::Undetermined));
+            doc.add_warning(
+                StageId::AiTagging,
+                "ai_tagging_disabled",
+                "ai tagging is disabled in configuration",
+            );
+            return Ok(());
+        }
         let Some(image) = doc.working_image() else {
             return Err(StageError::new(
                 StageId::AiTagging,
                 "no working image is available",
             ));
         };
+        let min_confidence = doc.settings().ai_tagging.min_confidence();
+        let max_tags = doc.settings().ai_tagging.max_tags;
         match ctx.tagger.tags(image) {
             Ok(mut tags) => {
                 tags.sort_by(|left, right| right.confidence.total_cmp(&left.confidence));
                 let items: Vec<TagItem> = tags
                     .into_iter()
-                    .filter(|tag| tag.confidence >= MIN_CONFIDENCE)
-                    .take(MAX_TAGS)
+                    .filter(|tag| tag.confidence >= min_confidence)
+                    .take(max_tags)
                     .map(|tag| TagItem {
                         label: tag.label,
                         confidence: round_confidence(tag.confidence),

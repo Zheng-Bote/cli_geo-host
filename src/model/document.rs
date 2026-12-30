@@ -532,7 +532,7 @@ impl Document {
     /// The only way to obtain an image for thumbnails. With redaction enabled
     /// it fails until the redaction stage has produced a redacted image.
     pub fn display_image(&self) -> Result<&ImageData, DisplayImageError> {
-        if self.settings.no_redact {
+        if self.settings.no_redact || !self.settings.privacy_redact.enabled {
             self.working_image
                 .as_ref()
                 .ok_or(DisplayImageError::NoImage)
@@ -710,10 +710,14 @@ impl Document {
                 height: thumb.height,
             });
         }
-        let redaction = if self.settings.no_redact {
+        let redaction = if self.settings.no_redact || !self.settings.privacy_redact.enabled {
             RedactionStatus::Disabled
         } else if self.redacted_image.is_some() {
-            if self.face_regions.is_empty() && self.plate_regions.is_empty() {
+            let any_face =
+                self.settings.privacy_redact.redact_faces && !self.face_regions.is_empty();
+            let any_plate =
+                self.settings.privacy_redact.redact_plates && !self.plate_regions.is_empty();
+            if !any_face && !any_plate {
                 RedactionStatus::NotNeeded
             } else {
                 RedactionStatus::Applied

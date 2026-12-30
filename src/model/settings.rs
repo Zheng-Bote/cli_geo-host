@@ -28,6 +28,29 @@ pub const MAX_DAILY_LIMIT: u32 = 100_000;
 /// Maximum permitted delay between requests in milliseconds (one hour).
 pub const MAX_DELAY_MS: u64 = 3_600_000;
 
+/// Default minimum AI tag probability in basis points (1000 = 0.10, ADR 0008, ADR 0013).
+pub const DEFAULT_AI_TAG_MIN_CONFIDENCE_BP: u16 = 1_000;
+
+/// Default maximum number of AI tags written per photo (ADR 0008, ADR 0013).
+pub const DEFAULT_AI_TAG_MAX_TAGS: usize = 5;
+
+/// Maximum permitted number of AI tags in configuration.
+pub const MAX_AI_TAG_COUNT: usize = 20;
+
+/// Default pixelation block size in pixels (ADR 0013).
+pub const DEFAULT_REDACT_BLOCK_SIZE: u32 = 16;
+
+/// Minimum and maximum pixelation block size in pixels (ADR 0013).
+pub const MIN_REDACT_BLOCK_SIZE: u32 = 2;
+pub const MAX_REDACT_BLOCK_SIZE: u32 = 128;
+
+/// Default Gaussian blur sigma in tenths (240 = 24.0, ADR 0013).
+pub const DEFAULT_REDACT_BLUR_SIGMA_TENTHS: u16 = 240;
+
+/// Minimum and maximum Gaussian blur sigma in tenths (1.0..=100.0, ADR 0013).
+pub const MIN_REDACT_BLUR_SIGMA_TENTHS: u16 = 10;
+pub const MAX_REDACT_BLUR_SIGMA_TENTHS: u16 = 1000;
+
 /// Default thumbnail sizes in pixels along the longest side.
 pub const DEFAULT_SIZES: [u32; 3] = [128, 512, 1024];
 
@@ -58,6 +81,92 @@ impl ThumbnailFormat {
         match self {
             ThumbnailFormat::Avif => "avif",
             ThumbnailFormat::Jpeg => "jpeg",
+        }
+    }
+}
+
+/// Visual redaction style applied to detected faces and licence plates (ADR 0013).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RedactionStyle {
+    #[default]
+    Blur,
+    Pixelate,
+    Blackout,
+}
+
+/// Optional external model directory and file path overrides (ADR 0013).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ModelsConfig {
+    pub dir: Option<PathBuf>,
+    pub tag_model: Option<PathBuf>,
+    pub face_model: Option<PathBuf>,
+    pub ocr_det_model: Option<PathBuf>,
+    pub ocr_rec_model: Option<PathBuf>,
+    pub ocr_rec_config: Option<PathBuf>,
+}
+
+/// Settings for the `ai-tagging` stage (ADR 0013).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiTaggingConfig {
+    pub enabled: bool,
+    /// Minimum probability in basis points (`0..=10_000`, where `1_000` is `0.10`).
+    pub min_confidence_bp: u16,
+    /// Maximum number of tags kept per photo (`1..=20`).
+    pub max_tags: usize,
+}
+
+impl AiTaggingConfig {
+    /// Minimum probability as `f32` (`0.0..=1.0`).
+    pub fn min_confidence(&self) -> f32 {
+        f32::from(self.min_confidence_bp) / 10_000.0
+    }
+}
+
+impl Default for AiTaggingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_confidence_bp: DEFAULT_AI_TAG_MIN_CONFIDENCE_BP,
+            max_tags: DEFAULT_AI_TAG_MAX_TAGS,
+        }
+    }
+}
+
+/// Settings for the `weather-enrich` stage (ADR 0009, ADR 0013).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WeatherConfig {
+    pub enabled: bool,
+}
+
+/// Settings for the `privacy-redact` stage (ADR 0013).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivacyRedactConfig {
+    pub enabled: bool,
+    pub style: RedactionStyle,
+    pub block_size: u32,
+    /// Gaussian blur sigma in tenths (`10..=1000`, where `240` is `24.0`).
+    pub blur_sigma_tenths: u16,
+    pub redact_faces: bool,
+    pub redact_plates: bool,
+}
+
+impl PrivacyRedactConfig {
+    /// Gaussian blur sigma as `f32`.
+    pub fn blur_sigma(&self) -> f32 {
+        f32::from(self.blur_sigma_tenths) / 10.0
+    }
+}
+
+impl Default for PrivacyRedactConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            style: RedactionStyle::Blur,
+            block_size: DEFAULT_REDACT_BLOCK_SIZE,
+            blur_sigma_tenths: DEFAULT_REDACT_BLUR_SIGMA_TENTHS,
+            redact_faces: true,
+            redact_plates: true,
         }
     }
 }
@@ -143,6 +252,10 @@ pub struct Settings {
     pub nominatim: NominatimConfig,
     pub timezone_service: TimezoneServiceConfig,
     pub cache: CacheConfig,
+    pub models: ModelsConfig,
+    pub ai_tagging: AiTaggingConfig,
+    pub weather_config: WeatherConfig,
+    pub privacy_redact: PrivacyRedactConfig,
 }
 
 impl Default for Settings {
@@ -161,6 +274,10 @@ impl Default for Settings {
             nominatim: NominatimConfig::default(),
             timezone_service: TimezoneServiceConfig::default(),
             cache: CacheConfig::default(),
+            models: ModelsConfig::default(),
+            ai_tagging: AiTaggingConfig::default(),
+            weather_config: WeatherConfig::default(),
+            privacy_redact: PrivacyRedactConfig::default(),
         }
     }
 }

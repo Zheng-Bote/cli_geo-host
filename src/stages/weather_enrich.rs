@@ -24,7 +24,7 @@ impl Stage for WeatherEnrich {
     }
 
     fn run(&self, doc: &mut Document, ctx: &StageContext) -> Result<(), StageError> {
-        if !ctx.settings.weather || ctx.settings.offline {
+        if !(ctx.settings.weather || ctx.settings.weather_config.enabled) || ctx.settings.offline {
             doc.set_weather(WeatherRecord::empty(WeatherStatus::Disabled));
             return Ok(());
         }

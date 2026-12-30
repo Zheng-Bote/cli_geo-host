@@ -302,9 +302,9 @@ where
     F: FnMut(&PhotoOutcome),
 {
     let discovery = discover::discover(input, settings.recursive)?;
-    let text = LazyTextReader::new();
-    let faces = LazyFaceFinder::new();
-    let (tagger, notice) = if discovery.photos.is_empty() {
+    let text = LazyTextReader::from_config(settings.models.clone());
+    let faces = LazyFaceFinder::from_config(settings.models.clone());
+    let (tagger, notice) = if discovery.photos.is_empty() || !settings.ai_tagging.enabled {
         (tag_model::unavailable("tag model was not loaded"), None)
     } else {
         tag_model::load(settings)
@@ -365,10 +365,11 @@ where
     }
     // Once per folder and before any thread writes, so that no thread sees files of another one.
     let webs: BTreeSet<PathBuf> = photos.iter().map(|path| names::output_dir(path)).collect();
+    let redact_enabled = !settings.no_redact && settings.privacy_redact.enabled;
     for web in &webs {
         if let Ok(WebState::Directory) = output::check_web_dir(web) {
             // Not fatal: a photo reports its own error if the folder is unusable.
-            let _ = output::cleanup_stale_temps(web, SystemTime::now(), !settings.no_redact);
+            let _ = output::cleanup_stale_temps(web, SystemTime::now(), redact_enabled);
         }
     }
     if photos.is_empty() {
@@ -440,12 +441,13 @@ where
     } else {
         None
     };
-    let open_meteo = if settings.weather && !settings.offline && services.weather.is_none() {
+    let weather_enabled = settings.weather || settings.weather_config.enabled;
+    let open_meteo = if weather_enabled && !settings.offline && services.weather.is_none() {
         Some(OpenMeteo::new(HttpTransport::new()))
     } else {
         None
     };
-    let weather: Option<&dyn WeatherService> = if settings.weather && !settings.offline {
+    let weather: Option<&dyn WeatherService> = if weather_enabled && !settings.offline {
         services.weather.or_else(|| {
             open_meteo
                 .as_ref()
@@ -696,7 +698,8 @@ fn process_photo_attempt(
             StageId::Thumbnail => Thumbnail.run(&mut doc, &context)?,
         }
     }
-    let without_thumbnails = if !settings.no_redact && doc.display_image().is_err() {
+    let redact_disabled = settings.no_redact || !settings.privacy_redact.enabled;
+    let without_thumbnails = if !redact_disabled && doc.display_image().is_err() {
         let reason = doc
             .warnings()
             .iter()
@@ -728,7 +731,7 @@ fn process_photo_attempt(
                 label: thumbnail.label.clone(),
             }
         })?;
-        output::write_atomic(&target.web, file_name, &thumbnail.bytes, settings.no_redact)?;
+        output::write_atomic(&target.web, file_name, &thumbnail.bytes, redact_disabled)?;
     }
     let json_name = names::json_file_name(&target.name)?;
     output::write_atomic(&target.web, &json_name, &json, false)?;
@@ -810,7 +813,7 @@ fn read_previous(web: &Path, name: &str, settings: &Settings) -> Option<Previous
     } else {
         None
     };
-    let weather = if settings.weather && !settings.offline {
+    let weather = if (settings.weather || settings.weather_config.enabled) && !settings.offline {
         record.weather.as_ref().and_then(parse_previous_weather)
     } else {
         None

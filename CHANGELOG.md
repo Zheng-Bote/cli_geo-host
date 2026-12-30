@@ -10,11 +10,16 @@
 - Erzeugt Thumbnails als AVIF oder JPEG in mehreren Größen (Vorgabe: 128, 512 und
   1024 Pixel an der längsten Seite), aufrecht gedreht, ohne Metadaten und bei
   vorhandenem ICC-Profil nach sRGB umgerechnet; mit `--no-redact` ohne Schwärzung.
-- Schwärzt erkannte Gesichter und Kennzeichen in den Thumbnails grob verpixelt, jede
-  Fläche samt Rand; ein Gesicht besteht an der kürzeren Seite aus höchstens 6
-  Blöcken, ein Kennzeichen aus höchstens 2. Scheitert die Erkennung an einem Foto,
-  entsteht für dieses Foto kein Thumbnail; eine Meldung nennt Foto und Grund, die
-  Zusammenfassung nennt die Zahl, der Exit-Code ändert sich nicht.
+- Schwärzt erkannte Gesichter und Kennzeichen in den Thumbnails standardmäßig per
+  Gauß-Weichzeichnung (`blur`, `blur_sigma = 24.0`), konfigurierbar über
+  `[privacy_redact]` in `flagged_thumbs.toml` (`blur`, `pixelate` mit Vorgabe
+  `block_size = 16`, `blackout`, `redact_faces`, `redact_plates`, `enabled`).
+  Scheitert die Erkennung an einem Foto, entsteht für dieses Foto kein Thumbnail; eine
+  Meldung nennt Foto und Grund, die Zusammenfassung nennt die Zahl, der Exit-Code
+  ändert sich nicht.
+- Konfiguriert Modellpfade (`[models]` mit optionalem Verzeichnis/Einzelpfaden und
+  SHA-256-Prüfung, Fallback auf eingebettete Modelle), `[ai_tagging]` (`enabled`,
+  `min_confidence`, `max_tags`) und `[weather]` (`enabled`) über `flagged_thumbs.toml`.
 - Liest Texte im Bild und schreibt sie bereinigt ins JSON, unsichere Lesungen nicht;
   Texte, die als Kennzeichen gelten, fehlen dort.
 - Nennt im JSON die Anzahl der Gesichter und der Kennzeichen, ohne Positionen und

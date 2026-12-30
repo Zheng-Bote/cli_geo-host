@@ -196,13 +196,32 @@ fn plate_inside_longer_line() -> Result<()> {
         "\u{d6}ffnungszeiten: Mo\u{2013}Fr 8\u{2013}18 Uhr"
     );
 
-    // The whole line of 200 x 20 pixels at 10,10 is redacted: margin 3, blocks of 13 pixels.
+    // The whole line of 200 x 20 pixels at 10,10 is redacted (with 3 px margin: 7..213, 7..33),
+    // while the non-plate line at 10,50 stays unchanged.
+    let original = document_with_image(bytes.clone(), &settings)?;
+    let original_image = original
+        .display_image()
+        .map_err(|err| anyhow!("original image unavailable: {err}"))?;
     let image = redacted_image(bytes, &reader)?;
-    for (left, top) in [(7, 7), (7, 20), (7 + 15 * 13, 7), (7 + 15 * 13, 20)] {
-        for y in top..(top + 13).min(33) {
-            for x in left..(left + 13).min(213) {
-                assert_eq!(image.pixel(x, y), image.pixel(left, top), "pixel {x},{y}");
+    let mut changed_inside = 0usize;
+    for y in 7..33 {
+        for x in 7..213 {
+            if image.pixel(x, y) != original_image.pixel(x, y) {
+                changed_inside += 1;
             }
+        }
+    }
+    assert!(
+        changed_inside > 0,
+        "expected pixels inside plate line to change"
+    );
+    for y in 50..70 {
+        for x in 10..210 {
+            assert_eq!(
+                image.pixel(x, y),
+                original_image.pixel(x, y),
+                "non-plate pixel {x},{y} changed"
+            );
         }
     }
     Ok(())

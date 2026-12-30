@@ -1,10 +1,14 @@
 //! TOML configuration file loader and validator (ADR 0011, ADR 0012).
 
 use crate::model::{
-    default_user_agent, CacheConfig, NominatimConfig, TimezoneServiceConfig, DEFAULT_GEOCODER_URL,
+    default_user_agent, AiTaggingConfig, CacheConfig, ModelsConfig, NominatimConfig,
+    PrivacyRedactConfig, RedactionStyle, TimezoneServiceConfig, WeatherConfig,
+    DEFAULT_AI_TAG_MAX_TAGS, DEFAULT_AI_TAG_MIN_CONFIDENCE_BP, DEFAULT_GEOCODER_URL,
     DEFAULT_NOMINATIM_DAILY_LIMIT, DEFAULT_NOMINATIM_DELAY_MS, DEFAULT_QUERY_DECIMALS,
-    DEFAULT_TIMEZONE_DAILY_LIMIT, DEFAULT_TIMEZONE_DELAY_MS, DEFAULT_TIMEZONE_URL, MAX_DAILY_LIMIT,
-    MAX_DELAY_MS,
+    DEFAULT_REDACT_BLOCK_SIZE, DEFAULT_REDACT_BLUR_SIGMA_TENTHS, DEFAULT_TIMEZONE_DAILY_LIMIT,
+    DEFAULT_TIMEZONE_DELAY_MS, DEFAULT_TIMEZONE_URL, MAX_AI_TAG_COUNT, MAX_DAILY_LIMIT,
+    MAX_DELAY_MS, MAX_REDACT_BLOCK_SIZE, MAX_REDACT_BLUR_SIGMA_TENTHS, MIN_REDACT_BLOCK_SIZE,
+    MIN_REDACT_BLUR_SIGMA_TENTHS,
 };
 use serde::Deserialize;
 use std::env;
@@ -32,6 +36,10 @@ pub struct LoadedConfig {
     pub nominatim: NominatimConfig,
     pub timezone_service: TimezoneServiceConfig,
     pub cache: CacheConfig,
+    pub models: ModelsConfig,
+    pub ai_tagging: AiTaggingConfig,
+    pub weather: WeatherConfig,
+    pub privacy_redact: PrivacyRedactConfig,
     pub loaded_from: Option<PathBuf>,
 }
 
@@ -41,6 +49,10 @@ struct RawConfig {
     nominatim: Option<RawNominatim>,
     timezone: Option<RawTimezone>,
     cache: Option<RawCache>,
+    models: Option<RawModels>,
+    ai_tagging: Option<RawAiTagging>,
+    weather: Option<RawWeather>,
+    privacy_redact: Option<RawPrivacyRedact>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -69,6 +81,42 @@ struct RawCache {
     enabled: Option<bool>,
     path: Option<String>,
     query_decimals: Option<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawModels {
+    dir: Option<String>,
+    tag_model: Option<String>,
+    face_model: Option<String>,
+    ocr_det_model: Option<String>,
+    ocr_rec_model: Option<String>,
+    ocr_rec_config: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAiTagging {
+    enabled: Option<bool>,
+    min_confidence: Option<f64>,
+    max_tags: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawWeather {
+    enabled: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPrivacyRedact {
+    enabled: Option<bool>,
+    style: Option<String>,
+    block_size: Option<u32>,
+    blur_sigma: Option<f64>,
+    redact_faces: Option<bool>,
+    redact_plates: Option<bool>,
 }
 
 /// Loads configuration from `explicit` (mandatory if provided) or from default search paths.
@@ -114,11 +162,19 @@ pub fn parse_toml(text: &str) -> Result<LoadedConfig, String> {
     let nominatim = build_nominatim(raw.nominatim)?;
     let timezone_service = build_timezone(raw.timezone)?;
     let cache = build_cache(raw.cache)?;
+    let models = build_models(raw.models)?;
+    let ai_tagging = build_ai_tagging(raw.ai_tagging)?;
+    let weather = build_weather(raw.weather);
+    let privacy_redact = build_privacy_redact(raw.privacy_redact)?;
 
     Ok(LoadedConfig {
         nominatim,
         timezone_service,
         cache,
+        models,
+        ai_tagging,
+        weather,
+        privacy_redact,
         loaded_from: None,
     })
 }
@@ -232,6 +288,121 @@ fn build_cache(raw: Option<RawCache>) -> Result<CacheConfig, String> {
         enabled,
         path,
         query_decimals,
+    })
+}
+
+fn optional_path(value: Option<String>, label: &str) -> Result<Option<PathBuf>, String> {
+    match value {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                Ok(None)
+            } else if trimmed.chars().any(char::is_control) {
+                Err(format!("{label} must not contain control characters"))
+            } else {
+                Ok(Some(PathBuf::from(trimmed)))
+            }
+        }
+        None => Ok(None),
+    }
+}
+
+fn build_models(raw: Option<RawModels>) -> Result<ModelsConfig, String> {
+    let Some(raw) = raw else {
+        return Ok(ModelsConfig::default());
+    };
+    Ok(ModelsConfig {
+        dir: optional_path(raw.dir, "models.dir")?,
+        tag_model: optional_path(raw.tag_model, "models.tag_model")?,
+        face_model: optional_path(raw.face_model, "models.face_model")?,
+        ocr_det_model: optional_path(raw.ocr_det_model, "models.ocr_det_model")?,
+        ocr_rec_model: optional_path(raw.ocr_rec_model, "models.ocr_rec_model")?,
+        ocr_rec_config: optional_path(raw.ocr_rec_config, "models.ocr_rec_config")?,
+    })
+}
+
+fn build_ai_tagging(raw: Option<RawAiTagging>) -> Result<AiTaggingConfig, String> {
+    let Some(raw) = raw else {
+        return Ok(AiTaggingConfig::default());
+    };
+    let enabled = raw.enabled.unwrap_or(true);
+    let min_confidence_bp = match raw.min_confidence {
+        Some(value) => {
+            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+                return Err("ai_tagging.min_confidence must be between 0.0 and 1.0".to_owned());
+            }
+            (value * 10_000.0).round() as u16
+        }
+        None => DEFAULT_AI_TAG_MIN_CONFIDENCE_BP,
+    };
+    let max_tags = raw.max_tags.unwrap_or(DEFAULT_AI_TAG_MAX_TAGS);
+    if max_tags == 0 || max_tags > MAX_AI_TAG_COUNT {
+        return Err(format!(
+            "ai_tagging.max_tags must be between 1 and {MAX_AI_TAG_COUNT}"
+        ));
+    }
+    Ok(AiTaggingConfig {
+        enabled,
+        min_confidence_bp,
+        max_tags,
+    })
+}
+
+fn build_weather(raw: Option<RawWeather>) -> WeatherConfig {
+    let Some(raw) = raw else {
+        return WeatherConfig::default();
+    };
+    WeatherConfig {
+        enabled: raw.enabled.unwrap_or(false),
+    }
+}
+
+fn build_privacy_redact(raw: Option<RawPrivacyRedact>) -> Result<PrivacyRedactConfig, String> {
+    let Some(raw) = raw else {
+        return Ok(PrivacyRedactConfig::default());
+    };
+    let enabled = raw.enabled.unwrap_or(true);
+    let style = match raw.style.as_deref() {
+        None => RedactionStyle::Blur,
+        Some(value) => match value.trim().to_ascii_lowercase().as_str() {
+            "blur" | "gaussian" => RedactionStyle::Blur,
+            "pixelate" | "mosaic" => RedactionStyle::Pixelate,
+            "blackout" | "solid" => RedactionStyle::Blackout,
+            other => {
+                return Err(format!(
+                    "invalid privacy_redact.style '{other}'; expected blur, pixelate or blackout"
+                ));
+            }
+        },
+    };
+    let block_size = raw.block_size.unwrap_or(DEFAULT_REDACT_BLOCK_SIZE);
+    if !(MIN_REDACT_BLOCK_SIZE..=MAX_REDACT_BLOCK_SIZE).contains(&block_size) {
+        return Err(format!(
+            "privacy_redact.block_size must be between {MIN_REDACT_BLOCK_SIZE} and {MAX_REDACT_BLOCK_SIZE}"
+        ));
+    }
+    let blur_sigma_tenths = match raw.blur_sigma {
+        Some(value) => {
+            let min = f64::from(MIN_REDACT_BLUR_SIGMA_TENTHS) / 10.0;
+            let max = f64::from(MAX_REDACT_BLUR_SIGMA_TENTHS) / 10.0;
+            if !value.is_finite() || !(min..=max).contains(&value) {
+                return Err(format!(
+                    "privacy_redact.blur_sigma must be between {min:.1} and {max:.1}"
+                ));
+            }
+            (value * 10.0).round() as u16
+        }
+        None => DEFAULT_REDACT_BLUR_SIGMA_TENTHS,
+    };
+    let redact_faces = raw.redact_faces.unwrap_or(true);
+    let redact_plates = raw.redact_plates.unwrap_or(true);
+    Ok(PrivacyRedactConfig {
+        enabled,
+        style,
+        block_size,
+        blur_sigma_tenths,
+        redact_faces,
+        redact_plates,
     })
 }
 
