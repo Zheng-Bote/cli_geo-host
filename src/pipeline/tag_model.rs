@@ -1,4 +1,4 @@
-//! Locates, checks and loads the tag model file (ADR 0008).
+//! Locates, checks and loads the tag model file (ADR 0008, ADR 0016).
 
 use crate::model::{ImageData, Settings};
 use crate::stages::ports::{Tag, Tagger, VisionError};
@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 
 /// Model name written into the JSON record.
 pub const MODEL_NAME: &str = crate::model::TAG_MODEL_NAME;
-/// File name next to the executable when `--tag-model` is not given.
-pub const MODEL_FILE_NAME: &str = "clip-vit-b32-vision-int8.onnx";
-/// Required model file size in bytes (ADR 0008).
-pub const MODEL_SIZE_BYTES: u64 = 88_648_877;
-/// Required SHA-256 of the model file (ADR 0008).
+/// File name next to the executable when `--tag-model` is not given (ADR 0016).
+pub const MODEL_FILE_NAME: &str = "clip-vit-b32-vision-fp16.onnx";
+/// Required model file size in bytes (ADR 0016).
+pub const MODEL_SIZE_BYTES: u64 = 176_080_659;
+/// Required SHA-256 of the model file (ADR 0016).
 pub const MODEL_SHA256: [u8; 32] = [
-    0x0a, 0xb0, 0xc1, 0xb3, 0xac, 0xe7, 0x08, 0xe5, 0x39, 0x63, 0x3a, 0xf1, 0x74, 0x4d, 0x5a, 0x95,
-    0x24, 0x7f, 0xe4, 0xe1, 0x4d, 0x3e, 0x08, 0xff, 0x19, 0x7e, 0xf8, 0x2a, 0x6c, 0xb9, 0xbd, 0x93,
+    0x35, 0xc4, 0xe0, 0xfb, 0x0a, 0xee, 0xe5, 0x27, 0xdc, 0xde, 0x16, 0x93, 0x52, 0x0b, 0x21, 0x4a,
+    0x34, 0x42, 0x4a, 0x78, 0x6b, 0xab, 0xd5, 0x30, 0xf3, 0x53, 0x66, 0xba, 0xd5, 0x84, 0x4e, 0xfd,
 ];
 
 struct UnavailableTagger {

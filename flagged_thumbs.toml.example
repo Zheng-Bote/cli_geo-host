@@ -45,7 +45,7 @@ query_decimals = 4
 # Optionales Verzeichnis für Modelldateien (CLIP sowie optional externe YuNet-/PP-OCRv5-Dateien).
 # Leer = CLIP neben dem Programm, YuNet und PP-OCRv5 aus dem eingebetteten Binary.
 dir = ""
-# Optionaler Einzelpfad zu `clip-vit-b32-vision-int8.onnx` (überschreibbar per `--tag-model`).
+# Optionaler Einzelpfad zu `clip-vit-b32-vision-fp16.onnx` (überschreibbar per `--tag-model`).
 tag_model = ""
 # Optionale Einzelpfade für Gesichts- und Texterkennung (SHA-256 nach ADR 0007 wird geprüft;
 # leer = eingebettete Modelle).

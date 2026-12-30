@@ -55,8 +55,9 @@
   Unicode CLDR.
 - Erzeugt höchstens fünf englische Schlagwörter zum Bildinhalt mit
   Wahrscheinlichkeit aus einer festen Liste ohne Begriffe zu persönlichen
-  Merkmalen; das Modell (89 MB) lädt `tools/fetch-tag-model.sh` als eigene Datei
-  und ist nicht Teil des Programms.
+  Merkmalen; das Modell (FP16, rund 176 MB, sättigungsfrei auch auf x86_64 ohne
+  AVX-512 VNNI) lädt `tools/fetch-tag-model.sh` als eigene Datei und ist nicht Teil
+  des Programms.
 - Findet identische und sehr ähnliche Fotos unter den Fotos eines Laufs, mit
   `--recursive` auch über Unterordner hinweg, und nennt sie im JSON mit Pfad
   relativ zum übergebenen Ordner; gelöscht, verschoben oder übersprungen wird
