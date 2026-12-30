@@ -12,6 +12,7 @@ use super::weather::{
     is_archived_day, parse_humidity, parse_precipitation, parse_temperature, parse_wmo_code,
     system_today, OpenMeteo,
 };
+use super::writeback;
 use crate::config;
 use crate::model::{
     Document, Fingerprint, ModelError, PlaceRecord, RecordError, Settings, StageId, WeatherRecord,
@@ -717,6 +718,11 @@ fn process_photo_attempt(
             thumbnail.size,
             thumbnail.format,
         )?);
+    }
+    if settings.writeback.enabled {
+        if let Err(error) = writeback::apply(path, &doc) {
+            doc.add_warning(StageId::Metadata, error.warning_code(), error.to_string());
+        }
     }
     let record = doc.photo_record(Timestamp::now())?;
     let mut json =

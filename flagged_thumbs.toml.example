@@ -77,3 +77,19 @@ blur_sigma = 24.0
 # Einzelsteuerung nach Regionstyp.
 redact_faces = true
 redact_plates = true
+
+[writeback]
+# Optionales, verlustfreies Zurückschreiben ermittelter Metadaten ins Originalfoto (Opt-in, Standard: false).
+# Unterstützt JPEG (XMP + IPTC), PNG (XMP iTXt) und WebP (RIFF XMP); überschreibbar per `--write-original`.
+enabled = false
+# Adressdaten (englisch + lokal) schreiben.
+address = true
+# Bekannte Zeitzone nach `Xmp.photoshop.Timezone` schreiben.
+timezone = true
+# Kontinent, Ländercode und Flaggen-Emoji nach XMP schreiben.
+country_flag = true
+# Schlagwörter (`ai-tagging`) als Keywords nach XMP `dc:subject` (und bei JPEG IPTC `Keywords`) schreiben.
+keywords = true
+# `false`: bestehende Tags im Original bleiben erhalten (Keywords werden dedupliziert ergänzt);
+# `true`: bestehende Ziel-Tags werden überschrieben.
+overwrite = false

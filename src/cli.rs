@@ -44,6 +44,10 @@ pub struct Cli {
     /// The free access is for non-commercial use only.
     #[arg(long)]
     pub weather: bool,
+    /// Opt-in: losslessly write resolved address, timezone, country flag and keywords back into
+    /// supported original files (JPEG XMP+IPTC, PNG XMP, WebP XMP).
+    #[arg(long)]
+    pub write_original: bool,
 }
 
 impl Cli {
@@ -87,6 +91,9 @@ impl Cli {
             .tag_model
             .clone()
             .or_else(|| loaded.models.tag_model.clone());
+        if self.write_original {
+            loaded.writeback.enabled = true;
+        }
         Ok(Settings {
             recursive: self.recursive,
             offline: self.offline,
@@ -105,6 +112,7 @@ impl Cli {
             ai_tagging: loaded.ai_tagging,
             weather_config: loaded.weather,
             privacy_redact: loaded.privacy_redact,
+            writeback: loaded.writeback,
         })
     }
 }

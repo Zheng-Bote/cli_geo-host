@@ -56,6 +56,7 @@ web/IMG_1.jpg.128.avif   Thumbnail
 | `--timezone <Zone>` | keine | Zeitzone für Aufnahmezeiten ohne eigenen Versatz: IANA-Name, `UTC` oder Versatz wie `+02:00` |
 | `--tag-model <FILE>` | `clip-vit-b32-vision-int8.onnx` neben dem Programm | Ort der Modelldatei für die Schlagwörter |
 | `--weather` | aus | fragt das Wetter zur Aufnahme bei Open-Meteo ab; nur für nicht kommerzielle Nutzung |
+| `--write-original` | aus | Opt-in: schreibt Adressdaten, Zeitzone, Flagge und Keywords verlustfrei ins Original (JPEG/PNG/WebP) |
 
 `--offline` hat Vorrang vor `--weather`.
 
@@ -233,6 +234,8 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 - [Tech Spec — Online-Dienste, Cache und GPS-Zeitzone](docs/design/online-services.md)
 - [PRD — Konfigurierbare Modelle, Schlagwörter, Wetter und Schwärzung](docs/prd/pipeline-config.md)
 - [Tech Spec — Konfigurierbare Modelle, Schlagwörter, Wetter und Schwärzung](docs/design/pipeline-config.md)
+- [PRD — Verlustfreies Opt-in-Zurückschreiben von Metadaten ins Original](docs/prd/metadata-writeback.md)
+- [Tech Spec — Verlustfreies Opt-in-Zurückschreiben von Metadaten ins Original](docs/design/metadata-writeback.md)
 - Architekturentscheidungen: [ADR 0001](docs/adr/0001-image-codecs.md),
   [ADR 0002](docs/adr/0002-offline-geodata.md),
   [ADR 0003](docs/adr/0003-geocoding-service.md),
@@ -245,5 +248,6 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
   [ADR 0010](docs/adr/0010-sha256-crate.md),
   [ADR 0011](docs/adr/0011-config-and-state-storage.md),
   [ADR 0012](docs/adr/0012-geocoding-and-timezone-services.md),
-  [ADR 0013](docs/adr/0013-pipeline-stage-configuration.md)
+  [ADR 0013](docs/adr/0013-pipeline-stage-configuration.md),
+  [ADR 0014](docs/adr/0014-original-metadata-writeback.md)
 - [AGENTS.md](AGENTS.md)
