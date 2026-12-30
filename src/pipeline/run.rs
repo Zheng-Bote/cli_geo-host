@@ -1,3 +1,4 @@
+use super::description::VlmDescriptionClient;
 use super::discover::{self, DiscoverError, InputMode};
 use super::duplicates;
 use super::geocoder::Geocoder;
@@ -15,8 +16,8 @@ use super::weather::{
 use super::writeback;
 use crate::config;
 use crate::model::{
-    Document, Fingerprint, ModelError, PlaceRecord, RecordError, Settings, StageId, WeatherRecord,
-    DEFAULT_GEOCODER_URL, SCHEMA_VERSION, WEATHER_SOURCE,
+    DescriptionRecord, Document, Fingerprint, ModelError, PlaceRecord, RecordError, Settings,
+    StageId, Status, WeatherRecord, DEFAULT_GEOCODER_URL, SCHEMA_VERSION, WEATHER_SOURCE,
 };
 use crate::stages::ai_tagging::AiTagging;
 use crate::stages::countryflag::CountryFlag;
@@ -26,8 +27,8 @@ use crate::stages::image_convert::{self, ImageConvert, ImageConvertError};
 use crate::stages::metadata::Metadata;
 use crate::stages::ocr_text::OcrText;
 use crate::stages::ports::{
-    FaceFinder, PlaceService, Stage, StageContext, StageError, Tagger, TextReader, TimezoneService,
-    Weather, WeatherService,
+    DescriptionService, FaceFinder, PlaceService, Stage, StageContext, StageError, Tagger,
+    TextReader, TimezoneService, Weather, WeatherService,
 };
 use crate::stages::privacy_redact::PrivacyRedact;
 use crate::stages::reversegeo::ReverseGeo;
@@ -295,6 +296,7 @@ pub struct Services<'a> {
     pub tagger: &'a dyn Tagger,
     pub weather: Option<&'a dyn WeatherService>,
     pub timezone: Option<&'a dyn TimezoneService>,
+    pub description: Option<&'a dyn DescriptionService>,
 }
 
 /// Runs the pipeline on one input path, reporting each finished photo to `on_photo`.
@@ -316,6 +318,7 @@ where
         tagger: &*tagger,
         weather: None,
         timezone: None,
+        description: None,
     };
     let mut report = run_discovered(input, discovery, settings, on_photo, &services)?;
     if let Some(notice) = notice {
@@ -457,6 +460,25 @@ where
     } else {
         None
     };
+    let vlm_client =
+        if !settings.offline && settings.description.enabled && services.description.is_none() {
+            Some(VlmDescriptionClient::from_config(
+                settings.description.clone(),
+                &settings.nominatim.user_agent,
+            ))
+        } else {
+            None
+        };
+    let description_service: Option<&dyn DescriptionService> =
+        if settings.description.enabled && !settings.offline {
+            services.description.or_else(|| {
+                vlm_client
+                    .as_ref()
+                    .map(|service| service as &dyn DescriptionService)
+            })
+        } else {
+            None
+        };
     let queue = Mutex::new(VecDeque::from(photos));
     let budgets = Budgets {
         files: Budget::new(FILE_BUDGET),
@@ -485,7 +507,15 @@ where
                     break;
                 };
                 let finished = process_photo(
-                    &path, settings, budgets, places, timezone, weather, slots, services,
+                    &path,
+                    settings,
+                    budgets,
+                    places,
+                    timezone,
+                    weather,
+                    description_service,
+                    slots,
+                    services,
                 );
                 if sender.send(finished).is_err() {
                     break;
@@ -588,12 +618,21 @@ fn process_photo(
     places: Option<&dyn PlaceService>,
     timezone: Option<&dyn TimezoneService>,
     weather: Option<&dyn WeatherService>,
+    description: Option<&dyn DescriptionService>,
     slots: &ModelSlots,
     services: &Services<'_>,
 ) -> FinishedPhoto {
     let result = catch_unwind(AssertUnwindSafe(|| {
         process_photo_attempt(
-            path, settings, budgets, places, timezone, weather, slots, services,
+            path,
+            settings,
+            budgets,
+            places,
+            timezone,
+            weather,
+            description,
+            slots,
+            services,
         )
     }));
     match result {
@@ -645,6 +684,7 @@ fn process_photo_attempt(
     places: Option<&dyn PlaceService>,
     timezone: Option<&dyn TimezoneService>,
     weather: Option<&dyn WeatherService>,
+    description: Option<&dyn DescriptionService>,
     slots: &ModelSlots,
     services: &Services<'_>,
 ) -> Result<(Option<String>, Option<Fingerprint>), PhotoError> {
@@ -683,6 +723,28 @@ fn process_photo_attempt(
             StageId::AiTagging => {
                 let _slot = slots.acquire();
                 AiTagging.run(&mut doc, &context)?;
+                if doc.description().status != Status::Found {
+                    if let (Some(service), Some(image)) = (description, doc.working_image()) {
+                        match service.describe(image) {
+                            Ok(generated) => {
+                                doc.set_description(DescriptionRecord {
+                                    status: Status::Found,
+                                    text: Some(generated.text),
+                                    source: Some(generated.source),
+                                    model: Some(generated.model),
+                                });
+                            }
+                            Err(error) => {
+                                doc.set_description(DescriptionRecord::empty(Status::Undetermined));
+                                doc.add_warning(
+                                    StageId::AiTagging,
+                                    error.warning_code(),
+                                    error.to_string(),
+                                );
+                            }
+                        }
+                    }
+                }
             }
             StageId::Duplicate => Duplicate.run(&mut doc, &context)?,
             StageId::Timeline => Timeline.run(&mut doc, &context)?,

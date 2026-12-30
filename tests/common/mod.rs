@@ -51,6 +51,7 @@ pub fn services<'a>(text: &'a dyn TextReader, faces: &'a dyn FaceFinder) -> Serv
         tagger: &NO_TAGS,
         weather: None,
         timezone: None,
+        description: None,
     }
 }
 

@@ -146,6 +146,7 @@ fn tagging_shares_the_model_limit() -> Result<()> {
         tagger: &tags,
         weather: None,
         timezone: None,
+        description: None,
     };
     let report = run_with(root, &settings(), &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, count);
@@ -196,6 +197,7 @@ fn schema_version_stays_one() -> Result<()> {
         tagger: &SingleTag,
         weather: None,
         timezone: None,
+        description: None,
     };
     let report = run_with(root, &settings(), &mut |_: &PhotoOutcome| {}, &services)?;
     assert_eq!(report.processed, 1);

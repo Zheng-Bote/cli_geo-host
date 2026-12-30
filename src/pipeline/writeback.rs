@@ -136,6 +136,21 @@ impl MetadataPatch {
             }
         }
 
+        if cfg.description
+            && doc.description().status == Status::Found
+            && doc.description().source.as_deref() != Some("metadata")
+        {
+            if let Some(text) = doc
+                .description()
+                .text
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                patch.description = Some(text.to_owned());
+            }
+        }
+
         patch
     }
 

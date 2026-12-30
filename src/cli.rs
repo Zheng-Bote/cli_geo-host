@@ -48,6 +48,10 @@ pub struct Cli {
     /// supported original files (JPEG XMP+IPTC, PNG XMP, WebP XMP).
     #[arg(long)]
     pub write_original: bool,
+    /// Opt-in: generate a photo description via local oMLX (macOS default) or Ollama when the
+    /// photo metadata has no description.
+    #[arg(long)]
+    pub describe: bool,
 }
 
 impl Cli {
@@ -94,6 +98,9 @@ impl Cli {
         if self.write_original {
             loaded.writeback.enabled = true;
         }
+        if self.describe {
+            loaded.description.enabled = true;
+        }
         Ok(Settings {
             recursive: self.recursive,
             offline: self.offline,
@@ -113,6 +120,7 @@ impl Cli {
             weather_config: loaded.weather,
             privacy_redact: loaded.privacy_redact,
             writeback: loaded.writeback,
+            description: loaded.description,
         })
     }
 }

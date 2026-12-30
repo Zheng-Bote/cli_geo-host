@@ -377,6 +377,7 @@ fn weather_enabled_in_config_and_cli_precedence() -> Result<()> {
         tagger: &NO_TAGS,
         weather: Some(&StubWeather),
         timezone: None,
+        description: None,
     };
     run_with(root, &run_settings, &mut |_: &PhotoOutcome| {}, &services)?;
     let json = read_json(&root.join("web/sunny.jpg.json"))?;
