@@ -1,6 +1,6 @@
 # feat: Generierung fehlender Bildbeschreibungen per oMLX und Ollama
 
-Closes #<Issue-Nummer>
+Closes #17
 
 ## Zusammenfassung
 
