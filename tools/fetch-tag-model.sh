@@ -1,14 +1,14 @@
 #!/bin/sh
-# Downloads the model for the tags (ADR 0008) and checks its SHA-256.
+# Downloads the model for the tags (ADR 0008, ADR 0016) and checks its SHA-256.
 # Usage: tools/fetch-tag-model.sh [folder]   (default: target/release)
 # Put the file next to the flagged_thumbs program or name it with --tag-model.
 set -eu
 
-name="clip-vit-b32-vision-int8.onnx"
+name="clip-vit-b32-vision-fp16.onnx"
 revision="6b7c523703ae26e39be4b03774966f8571c7f523"
-url="https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/$revision/onnx/vision_model_int8.onnx"
-sha256="0ab0c1b3ace708e539633af1744d5a95247fe4e14d3e08ff197ef82a6cb9bd93"
-size=88648877
+url="https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/$revision/onnx/vision_model_fp16.onnx"
+sha256="35c4e0fb0aeee527dcde1693520b214a34424a786babd530f35366bad5844efd"
+size=176080659
 
 folder="${1:-target/release}"
 file="$folder/$name"

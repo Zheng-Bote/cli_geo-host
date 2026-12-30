@@ -54,4 +54,4 @@ jobs:
       - name: Tests with the tag model
         run: cargo test --locked --test tags_test -- --ignored
         env:
-          FLAGGED_THUMBS_TAG_MODEL: ${{ github.workspace }}/target/tag-model/clip-vit-b32-vision-int8.onnx
+          FLAGGED_THUMBS_TAG_MODEL: ${{ github.workspace }}/target/tag-model/clip-vit-b32-vision-fp16.onnx

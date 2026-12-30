@@ -2,8 +2,10 @@ mod common;
 
 use anyhow::{anyhow, Result};
 use common::*;
-use flagged_thumbs::model::{Document, ImageData, Settings, ThumbnailFormat};
-use flagged_thumbs::pipeline::tag_model::MODEL_SIZE_BYTES;
+use flagged_thumbs::model::{Document, ImageData, Settings, ThumbnailFormat, SCHEMA_VERSION};
+use flagged_thumbs::pipeline::tag_model::{
+    MODEL_FILE_NAME, MODEL_NAME, MODEL_SHA256, MODEL_SIZE_BYTES,
+};
 use flagged_thumbs::pipeline::{run, PhotoOutcome};
 use flagged_thumbs::stages::ai_tagging::AiTagging;
 use flagged_thumbs::stages::image_convert::ImageConvert;
@@ -92,6 +94,7 @@ fn assert_confidence(actual: Option<f64>, expected: f64) -> Result<()> {
 }
 
 // photo-insights AC-1: expected labels appear on the licensed test photos
+// clip-fp16-model AC-2: expected labels appear reliably with the saturation-free FP16 CLIP model
 #[ignore = "needs the tag model"]
 #[test]
 fn expected_labels_on_test_photos() -> Result<()> {
@@ -150,7 +153,9 @@ fn expected_labels_on_test_photos() -> Result<()> {
             .collect();
         assert!(
             labels.contains(&expected),
-            "{name}: expected {expected:?} in {labels:?}"
+            "{name}: expected {expected:?} in {labels:?} (tags={}, warnings={})",
+            value["tags"],
+            value["warnings"]
         );
     }
     Ok(())
@@ -501,5 +506,44 @@ fn none_differs_from_undetermined() -> Result<()> {
         none_value["tags"]["status"],
         unavailable_value["tags"]["status"]
     );
+    Ok(())
+}
+
+// clip-fp16-model AC-1: tag_model constants and tools/fetch-tag-model.sh match FP16 model name, size, and SHA-256
+#[test]
+fn fp16_model_metadata_and_fetch_script_match() -> Result<()> {
+    assert_eq!(MODEL_FILE_NAME, "clip-vit-b32-vision-fp16.onnx");
+    assert_eq!(MODEL_SIZE_BYTES, 176_080_659);
+    let expected_sha = "35c4e0fb0aeee527dcde1693520b214a34424a786babd530f35366bad5844efd";
+    assert_eq!(hex_encode(&MODEL_SHA256), expected_sha);
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let script = fs::read_to_string(root.join("tools/fetch-tag-model.sh"))?;
+    assert!(script.contains("name=\"clip-vit-b32-vision-fp16.onnx\""));
+    assert!(script.contains("vision_model_fp16.onnx"));
+    assert!(script.contains(&format!("sha256=\"{expected_sha}\"")));
+    assert!(script.contains("size=176080659"));
+
+    let workflow = fs::read_to_string(root.join(".github/workflows/rust.yml"))?;
+    assert!(workflow.contains("clip-vit-b32-vision-fp16.onnx"));
+    assert!(workflow.contains("ubuntu-latest"));
+    assert!(workflow.contains("macos-latest"));
+    Ok(())
+}
+
+// clip-fp16-model AC-3: docs and example config document FP16 model while keeping SCHEMA_VERSION 1 and tags.model
+#[test]
+fn fp16_docs_and_schema_consistent() -> Result<()> {
+    assert_eq!(SCHEMA_VERSION, 1);
+    assert_eq!(MODEL_NAME, "clip-vit-b32");
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let readme = fs::read_to_string(root.join("README.md"))?;
+    assert!(readme.contains("clip-vit-b32-vision-fp16.onnx"));
+    assert!(readme.contains("176 MB"));
+    let example = fs::read_to_string(root.join("flagged_thumbs.toml.example"))?;
+    assert!(example.contains("clip-vit-b32-vision-fp16.onnx"));
+    let changelog = fs::read_to_string(root.join("CHANGELOG.md"))?;
+    assert!(changelog.contains("176 MB"));
     Ok(())
 }

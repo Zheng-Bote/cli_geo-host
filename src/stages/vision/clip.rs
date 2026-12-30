@@ -1,4 +1,4 @@
-//! Image encoder of OpenAI CLIP ViT-B/32 (int8 ONNX, MIT) run with `rten` (ADR 0006, ADR 0008).
+//! Image encoder of OpenAI CLIP ViT-B/32 (FP16 ONNX, MIT) run with `rten` (ADR 0006, ADR 0008, ADR 0016).
 //!
 //! The model bytes come from the pipeline, which checks the file size and SHA-256 before calling
 //! [`ClipTagger::from_bytes`]. Tags come from the fixed label list, whose text embeddings are

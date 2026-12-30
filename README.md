@@ -54,7 +54,7 @@ web/IMG_1.jpg.128.avif   Thumbnail
 | `--format <avif\|jpeg>` | `avif` | Format der Thumbnails |
 | `--gps-decimals <0–6>` | `2` | Nachkommastellen der Koordinaten im JSON |
 | `--timezone <Zone>` | keine | Zeitzone für Aufnahmezeiten ohne eigenen Versatz: IANA-Name, `UTC` oder Versatz wie `+02:00` |
-| `--tag-model <FILE>` | `clip-vit-b32-vision-int8.onnx` neben dem Programm | Ort der Modelldatei für die Schlagwörter |
+| `--tag-model <FILE>` | `clip-vit-b32-vision-fp16.onnx` neben dem Programm | Ort der Modelldatei für die Schlagwörter |
 | `--weather` | aus | fragt das Wetter zur Aufnahme bei Open-Meteo ab; nur für nicht kommerzielle Nutzung |
 | `--write-original` | aus | Opt-in: schreibt Adressdaten, Zeitzone, Flagge, Keywords und generierte Beschreibung verlustfrei ins Original (JPEG/PNG/WebP) |
 | `--describe` | aus | Opt-in: generiert fehlende Bildbeschreibungen per lokalem VLM (oMLX unter macOS, sonst Ollama) |
@@ -87,7 +87,7 @@ festen Liste ([`data/labels/labels.txt`](data/labels/labels.txt)) und enthalten
 nichts zu persönlichen Merkmalen von Personen. Es sind Schätzungen und können
 falsch sein; OpenAI rät in der Modellkarte vom produktiven Einsatz ab.
 
-Das Modell ist rund 89 MB groß und gehört nicht zum Programm. Das Skript
+Das Modell ist rund 176 MB groß und gehört nicht zum Programm. Das Skript
 [`tools/fetch-tag-model.sh`](tools/fetch-tag-model.sh) lädt es von einer festen
 Quelle über HTTPS, prüft die Prüfsumme und legt es erst dann an seinen Platz:
 
@@ -257,5 +257,6 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
   [ADR 0012](docs/adr/0012-geocoding-and-timezone-services.md),
   [ADR 0013](docs/adr/0013-pipeline-stage-configuration.md),
   [ADR 0014](docs/adr/0014-original-metadata-writeback.md),
-  [ADR 0015](docs/adr/0015-local-vlm-photo-description.md)
+  [ADR 0015](docs/adr/0015-local-vlm-photo-description.md),
+  [ADR 0016](docs/adr/0016-clip-fp16-model.md)
 - [AGENTS.md](AGENTS.md)
