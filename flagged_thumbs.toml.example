@@ -1,7 +1,7 @@
-# Beispielkonfiguration für flagged_thumbs (ADR 0011, ADR 0012).
+# Beispielkonfiguration für flagged_thumbs (ADR 0011, ADR 0012, ADR 0013).
 # Kopieren nach `flagged_thumbs.toml` oder per `--config <Datei>` übergeben.
-# Kommandozeilenoptionen (--geocoder-url, --gps-decimals, --timezone, --offline)
-# überschreiben die entsprechenden Einstellungen dieser Datei.
+# Kommandozeilenoptionen (--geocoder-url, --gps-decimals, --timezone, --tag-model,
+# --weather, --no-redact, --offline) überschreiben die entsprechenden Einstellungen dieser Datei.
 
 [nominatim]
 # Reverse-Geocoding-Endpunkt (nur https://, ohne Query/Fragment/Zugangsdaten).
@@ -39,3 +39,41 @@ path = ""
 # Rundung der Koordinaten für Online-Abfragen und Cache-Schlüssel (0 bis 6, Vorgabe: 4 ≈ 11 m).
 # Die veröffentlichten Koordinaten in web/*.json richten sich weiterhin nach --gps-decimals (Vorgabe: 2).
 query_decimals = 4
+
+[models]
+# Optionales Verzeichnis für Modelldateien (CLIP sowie optional externe YuNet-/PP-OCRv5-Dateien).
+# Leer = CLIP neben dem Programm, YuNet und PP-OCRv5 aus dem eingebetteten Binary.
+dir = ""
+# Optionaler Einzelpfad zu `clip-vit-b32-vision-int8.onnx` (überschreibbar per `--tag-model`).
+tag_model = ""
+# Optionale Einzelpfade für Gesichts- und Texterkennung (SHA-256 nach ADR 0007 wird geprüft;
+# leer = eingebettete Modelle).
+face_model = ""
+ocr_det_model = ""
+ocr_rec_model = ""
+ocr_rec_config = ""
+
+[ai_tagging]
+# Schlagwörter per CLIP aktivieren (true) oder ohne Modell-Laden abschalten (false).
+enabled = true
+# Mindestwahrscheinlichkeit pro Schlagwort (0.0 bis 1.0).
+min_confidence = 0.10
+# Höchstzahl an Schlagwörtern pro Foto (1 bis 20).
+max_tags = 5
+
+[weather]
+# Wetterabfrage über Open-Meteo (nur für nicht kommerzielle Nutzung; überschreibbar per --weather / --offline).
+enabled = false
+
+[privacy_redact]
+# Schwärzung erkannter Gesichter und Kennzeichen (überschreibbar per --no-redact).
+enabled = true
+# Stil: "blur" (Vorgabe), "pixelate" oder "blackout".
+style = "blur"
+# Blockgröße in Pixeln für `style = "pixelate"` (2 bis 128).
+block_size = 16
+# Weichzeichnungsstärke (Sigma) für `style = "blur"` (1.0 bis 100.0).
+blur_sigma = 24.0
+# Einzelsteuerung nach Regionstyp.
+redact_faces = true
+redact_plates = true

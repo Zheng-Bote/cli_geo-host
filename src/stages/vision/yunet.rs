@@ -13,6 +13,13 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// The embedded ONNX model (see `data/models/SOURCES.md`).
 pub static MODEL: &[u8] = include_bytes!("../../../data/models/face_detection_yunet_2023mar.onnx");
+/// Standard file name when loaded from an external model directory (ADR 0007, ADR 0013).
+pub const MODEL_FILE_NAME: &str = "face_detection_yunet_2023mar.onnx";
+/// Required SHA-256 of the YuNet model (ADR 0007).
+pub const MODEL_SHA256: [u8; 32] = [
+    0x8f, 0x23, 0x83, 0xe4, 0xdd, 0x3c, 0xfb, 0xb4, 0x55, 0x3e, 0xa8, 0x71, 0x81, 0x07, 0xfc, 0x04,
+    0x23, 0x21, 0x0d, 0xc9, 0x64, 0xf9, 0xf4, 0x28, 0x06, 0x04, 0x80, 0x4e, 0xd2, 0x55, 0x2f, 0xa4,
+];
 /// Side length of the square model input.
 pub const INPUT_SIZE: usize = 640;
 /// Minimum detection score.
@@ -112,6 +119,22 @@ impl YuNetDetector {
             .map_err(|error| {
                 VisionError::Unavailable(format!("cannot load YuNet model: {error}"))
             })?;
+        Self::from_model(model)
+    }
+
+    /// Loads a verified external YuNet model from owned bytes.
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, VisionError> {
+        let model = catch_unwind(AssertUnwindSafe(|| Model::load(bytes)))
+            .map_err(|_| {
+                VisionError::Unavailable("cannot load YuNet model: loader panicked".to_owned())
+            })?
+            .map_err(|error| {
+                VisionError::Unavailable(format!("cannot load YuNet model: {error}"))
+            })?;
+        Self::from_model(model)
+    }
+
+    fn from_model(model: Model) -> Result<Self, VisionError> {
         let input = *model
             .input_ids()
             .first()

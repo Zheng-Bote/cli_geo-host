@@ -17,6 +17,23 @@ pub static DET_MODEL: &[u8] = include_bytes!("../../../data/models/PP-OCRv5_mobi
 pub static REC_MODEL: &[u8] = include_bytes!("../../../data/models/latin_PP-OCRv5_mobile_rec.onnx");
 /// Configuration of the recognition model; holds the character dictionary.
 pub static REC_CONFIG: &str = include_str!("../../../data/models/latin_PP-OCRv5_mobile_rec.yml");
+/// Standard file names when loaded from an external model directory (ADR 0007, ADR 0013).
+pub const DET_MODEL_FILE_NAME: &str = "PP-OCRv5_mobile_det.onnx";
+pub const REC_MODEL_FILE_NAME: &str = "latin_PP-OCRv5_mobile_rec.onnx";
+pub const REC_CONFIG_FILE_NAME: &str = "latin_PP-OCRv5_mobile_rec.yml";
+/// Required SHA-256 digests of the PP-OCRv5 files (ADR 0007).
+pub const DET_MODEL_SHA256: [u8; 32] = [
+    0xa4, 0x31, 0x98, 0x56, 0x59, 0xdc, 0x92, 0x19, 0x74, 0x17, 0x7a, 0x95, 0xad, 0xcf, 0xbb, 0x90,
+    0xfd, 0x9e, 0x51, 0x98, 0x9a, 0x5e, 0x04, 0xd7, 0x0d, 0x0b, 0x75, 0xf5, 0x97, 0xb6, 0xe6, 0x1d,
+];
+pub const REC_MODEL_SHA256: [u8; 32] = [
+    0x78, 0x88, 0x11, 0x30, 0x72, 0x26, 0x3c, 0xb4, 0x71, 0xb9, 0x3f, 0x66, 0xdd, 0x5e, 0x2a, 0xd7,
+    0x05, 0x48, 0xdc, 0x52, 0x6f, 0xa1, 0xac, 0xe7, 0x60, 0xd0, 0xd9, 0x73, 0xdd, 0x12, 0x14, 0x98,
+];
+pub const REC_CONFIG_SHA256: [u8; 32] = [
+    0x0b, 0xbe, 0x98, 0x45, 0x70, 0xf5, 0x97, 0xaf, 0x36, 0x38, 0xe5, 0x0b, 0xdf, 0x2e, 0x82, 0x76,
+    0xf3, 0xab, 0x26, 0xa6, 0x19, 0x66, 0x09, 0x65, 0x38, 0xb3, 0xb0, 0xd1, 0x84, 0x9f, 0x5c, 0x84,
+];
 /// Number of characters in the dictionary of the Latin model.
 pub const DICTIONARY_LEN: usize = 836;
 /// Maximum text lines read per photo.
@@ -102,6 +119,12 @@ fn load_model(bytes: &'static [u8], name: &str) -> Result<Model, VisionError> {
         .map_err(|error| VisionError::Unavailable(format!("cannot load {name}: {error}")))
 }
 
+fn load_owned_model(bytes: Vec<u8>, name: &str) -> Result<Model, VisionError> {
+    catch_unwind(AssertUnwindSafe(|| Model::load(bytes)))
+        .map_err(|_| VisionError::Unavailable(format!("cannot load {name}: loader panicked")))?
+        .map_err(|error| VisionError::Unavailable(format!("cannot load {name}: {error}")))
+}
+
 /// PP-OCRv5 mobile OCR engine for Latin script.
 pub struct PaddleOcrEngine {
     det: Model,
@@ -112,9 +135,27 @@ pub struct PaddleOcrEngine {
 impl PaddleOcrEngine {
     /// Loads both embedded models and the dictionary.
     pub fn new() -> Result<Self, VisionError> {
-        let det = load_model(DET_MODEL, "text detection model")?;
-        let rec = load_model(REC_MODEL, "text recognition model")?;
-        let dict = load_dictionary(REC_CONFIG).map_err(VisionError::Unavailable)?;
+        Self::from_parts(None, None, None)
+    }
+
+    /// Loads external verified parts where provided, falling back to the embedded data otherwise.
+    pub fn from_parts(
+        det_bytes: Option<Vec<u8>>,
+        rec_bytes: Option<Vec<u8>>,
+        rec_config: Option<String>,
+    ) -> Result<Self, VisionError> {
+        let det = match det_bytes {
+            Some(bytes) => load_owned_model(bytes, "text detection model")?,
+            None => load_model(DET_MODEL, "text detection model")?,
+        };
+        let rec = match rec_bytes {
+            Some(bytes) => load_owned_model(bytes, "text recognition model")?,
+            None => load_model(REC_MODEL, "text recognition model")?,
+        };
+        let dict = match rec_config.as_deref() {
+            Some(config) => load_dictionary(config).map_err(VisionError::Unavailable)?,
+            None => load_dictionary(REC_CONFIG).map_err(VisionError::Unavailable)?,
+        };
         Ok(Self { det, rec, dict })
     }
 

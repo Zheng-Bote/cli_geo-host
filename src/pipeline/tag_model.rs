@@ -43,12 +43,13 @@ pub fn unavailable(message: impl Into<String>) -> Box<dyn Tagger> {
 /// Returns a usable tagger, or a tagger that always fails together with one English notice that
 /// names the cause, the path and the download script.
 pub fn load(settings: &Settings) -> (Box<dyn Tagger>, Option<String>) {
-    let path = match model_path(settings) {
+    let path = match resolved_path(settings) {
         Ok(path) => path,
         Err(cause) => {
             let fallback = settings
                 .tag_model
                 .clone()
+                .or_else(|| settings.models.tag_model.clone())
                 .unwrap_or_else(|| PathBuf::from(MODEL_FILE_NAME));
             return failed(cause, &fallback);
         }
@@ -67,9 +68,17 @@ fn failed(cause: String, path: &Path) -> (Box<dyn Tagger>, Option<String>) {
     (unavailable(cause), Some(notice))
 }
 
-fn model_path(settings: &Settings) -> Result<PathBuf, String> {
+/// Resolves the path to the CLIP tag model according to precedence:
+/// `--tag-model` -> `[models].tag_model` -> `[models].dir/<file>` -> next to executable.
+pub fn resolved_path(settings: &Settings) -> Result<PathBuf, String> {
     if let Some(path) = &settings.tag_model {
         return Ok(path.clone());
+    }
+    if let Some(path) = &settings.models.tag_model {
+        return Ok(path.clone());
+    }
+    if let Some(dir) = &settings.models.dir {
+        return Ok(dir.join(MODEL_FILE_NAME));
     }
     let executable = std::env::current_exe()
         .map_err(|error| format!("cannot locate executable: {error}"))?

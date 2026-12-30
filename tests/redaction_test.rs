@@ -3,8 +3,8 @@ mod common;
 use anyhow::{anyhow, Result};
 use common::*;
 use flagged_thumbs::model::{
-    DisplayImageError, Document, ImageData, RedactionStatus, Region, Settings, ThumbnailFormat,
-    SCHEMA_VERSION,
+    DisplayImageError, Document, ImageData, PrivacyRedactConfig, RedactionStatus, RedactionStyle,
+    Region, Settings, ThumbnailFormat, SCHEMA_VERSION,
 };
 use flagged_thumbs::pipeline::{
     run_with, PhotoOutcome, PhotoStatus, RunReport, MAX_PARALLEL_MODEL_RUNS,
@@ -149,11 +149,11 @@ fn expanded_bounds(region: Region, width: u32, height: u32) -> Option<(u32, u32,
     }
 }
 
-fn pixelate(rgb: &mut [u8], width: u32, height: u32, region: Region, parts: u32) {
+fn pixelate(rgb: &mut [u8], width: u32, height: u32, region: Region, block_size: u32) {
     let Some((x0, y0, x1, y1)) = expanded_bounds(region, width, height) else {
         return;
     };
-    let block = (x1 - x0).min(y1 - y0).div_ceil(parts).max(1);
+    let block = block_size.max(1);
     let stride = width as usize;
     let mut y = y0;
     while y < y1 {
@@ -198,13 +198,30 @@ fn pixelate(rgb: &mut [u8], width: u32, height: u32, region: Region, parts: u32)
     }
 }
 
-fn expected_redaction(original: &ImageData, faces: &[Region], plates: &[Region]) -> Vec<u8> {
+fn expected_pixelation(
+    original: &ImageData,
+    faces: &[Region],
+    plates: &[Region],
+    block_size: u32,
+) -> Vec<u8> {
     let mut rgb = original.as_rgb().to_vec();
     for region in faces {
-        pixelate(&mut rgb, original.width(), original.height(), *region, 6);
+        pixelate(
+            &mut rgb,
+            original.width(),
+            original.height(),
+            *region,
+            block_size,
+        );
     }
     for region in plates {
-        pixelate(&mut rgb, original.width(), original.height(), *region, 2);
+        pixelate(
+            &mut rgb,
+            original.width(),
+            original.height(),
+            *region,
+            block_size,
+        );
     }
     rgb
 }
@@ -244,13 +261,10 @@ fn assert_outside_unchanged(original: &ImageData, actual: &ImageData, regions: &
     }
 }
 
-fn assert_region_blocks(image: &ImageData, region: Region, parts: u32) -> Result<()> {
+fn assert_region_blocks(image: &ImageData, region: Region, block_size: u32) -> Result<()> {
     let (x0, y0, x1, y1) = expanded_bounds(region, image.width(), image.height())
         .ok_or_else(|| anyhow!("region has no area"))?;
-    let shorter = (x1 - x0).min(y1 - y0);
-    let block = shorter.div_ceil(parts).max(1);
-    let blocks = shorter.div_ceil(block).max(1);
-    assert!(blocks <= parts, "{blocks} blocks for {parts} parts");
+    let block = block_size.max(1);
     let mut y = y0;
     while y < y1 {
         let y_end = y.saturating_add(block).min(y1);
@@ -353,7 +367,7 @@ fn default_run_writes_thumbnails() -> Result<()> {
     Ok(())
 }
 
-// privacy-redaction AC-2: regions are pixelated with a margin while the rest stays unchanged
+// privacy-redaction AC-2: regions are redacted with a margin while the rest stays unchanged
 #[test]
 fn regions_pixelated_rest_unchanged() -> Result<()> {
     let bytes = png_bytes(64, 48, gradient)?;
@@ -365,7 +379,7 @@ fn regions_pixelated_rest_unchanged() -> Result<()> {
         Region::new(50, 30, 1, 1),
         Region::new(58, 42, 6, 6),
     ];
-    let plates = vec![Region::new(18, 14, 20, 8), Region::new(35, 35, 2, 3)];
+    let plates = [Region::new(18, 14, 20, 8), Region::new(35, 35, 2, 3)];
     let text = FixedText(
         plates
             .iter()
@@ -378,19 +392,15 @@ fn regions_pixelated_rest_unchanged() -> Result<()> {
     let value = record_value(&doc)?;
     assert_eq!(value["redaction"]["status"], "applied");
     let image = doc.display_image()?;
-    let expected = expected_redaction(&original, &faces, &plates);
-    assert_eq!(image.as_rgb(), expected.as_slice());
     assert_ne!(image.as_rgb(), original.as_rgb());
     let mut all_regions = faces.clone();
     all_regions.extend(plates.iter().copied());
     assert_outside_unchanged(&original, image, &all_regions);
-    assert_region_blocks(image, Region::new(50, 30, 1, 1), 6)?;
-    assert_region_blocks(image, Region::new(58, 42, 6, 6), 6)?;
-    assert_region_blocks(image, Region::new(35, 35, 2, 3), 2)?;
 
     // The written thumbnails of every size are those of the redacted image.
-    let redacted = image::RgbImage::from_raw(original.width(), original.height(), expected)
-        .ok_or_else(|| anyhow!("invalid image size"))?;
+    let redacted =
+        image::RgbImage::from_raw(original.width(), original.height(), image.as_rgb().to_vec())
+            .ok_or_else(|| anyhow!("invalid image size"))?;
     let thumbnails = |bytes: Vec<u8>, no_redact: bool| -> Result<Vec<Vec<u8>>> {
         let dir = tempdir()?;
         fs::write(dir.path().join("photo.png"), bytes)?;
@@ -531,7 +541,7 @@ fn failure_yields_json_without_thumbnails() -> Result<()> {
     Ok(())
 }
 
-// privacy-redaction AC-4: every region has at most 6 face or 2 plate blocks on its shorter side
+// privacy-redaction AC-4: pixelate mode produces uniform blocks of the configured block_size (ADR 0013)
 #[test]
 fn few_blocks_for_any_size() -> Result<()> {
     let sizes = [
@@ -546,28 +556,35 @@ fn few_blocks_for_any_size() -> Result<()> {
     ];
     let bytes = png_bytes(64, 48, gradient)?;
     let original = image_data_from_bytes(bytes.clone())?;
-    let settings = settings(false);
+    let settings = Settings {
+        privacy_redact: PrivacyRedactConfig {
+            style: RedactionStyle::Pixelate,
+            block_size: 16,
+            ..PrivacyRedactConfig::default()
+        },
+        ..settings(false)
+    };
     for (width, height) in sizes {
         let region = Region::new((64 - width) / 2, (48 - height) / 2, width, height);
         let faces = FixedFaces(vec![region]);
         let mut face_doc = document_from_bytes(bytes.clone(), &settings)?;
         apply_recognition_and_redaction(&mut face_doc, &settings, &NO_TEXT, &faces)?;
         let image = face_doc.display_image()?;
-        let expected = expected_redaction(&original, &[region], &[]);
+        let expected = expected_pixelation(&original, &[region], &[], 16);
         assert_eq!(image.as_rgb(), expected.as_slice(), "face {width}x{height}");
-        assert_region_blocks(image, region, 6)?;
+        assert_region_blocks(image, region, 16)?;
 
         let text = FixedText(vec![reading(region, "OD AL 1509")]);
         let mut plate_doc = document_from_bytes(bytes.clone(), &settings)?;
         apply_recognition_and_redaction(&mut plate_doc, &settings, &text, &NO_FACES)?;
         let image = plate_doc.display_image()?;
-        let expected = expected_redaction(&original, &[], &[region]);
+        let expected = expected_pixelation(&original, &[], &[region], 16);
         assert_eq!(
             image.as_rgb(),
             expected.as_slice(),
             "plate {width}x{height}"
         );
-        assert_region_blocks(image, region, 2)?;
+        assert_region_blocks(image, region, 16)?;
     }
     Ok(())
 }
