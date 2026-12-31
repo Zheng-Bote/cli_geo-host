@@ -113,12 +113,18 @@ fn extract(bytes: &[u8], settings: &Settings) -> Extracted {
     let jpeg = scan_jpeg(bytes);
     let mut warnings = jpeg.warnings;
     let mut xmp_packets = jpeg.xmp_packets;
+    let mut owned_heif_xmp: Option<Vec<u8>> = None;
     if xmp_packets.is_empty() {
         if let Some(png_xmp) = scan_png_xmp(bytes) {
             xmp_packets.push(png_xmp);
         } else if let Some(webp_xmp) = scan_webp_xmp(bytes) {
             xmp_packets.push(webp_xmp);
+        } else if let Some(heif_xmp) = scan_heif_xmp(bytes) {
+            owned_heif_xmp = Some(heif_xmp);
         }
+    }
+    if let Some(heif_xmp) = owned_heif_xmp.as_deref() {
+        xmp_packets.push(heif_xmp);
     }
     let mut limit_hit = false;
     let mut times = RawTimeData::default();
@@ -973,6 +979,293 @@ fn scan_webp_xmp(bytes: &[u8]) -> Option<&[u8]> {
             return Some(&bytes[data_start..data_end]);
         }
         pos = data_end.checked_add(len % 2)?;
+    }
+    None
+}
+
+fn read_be_u16(bytes: &[u8], off: usize) -> Option<u16> {
+    let s = bytes.get(off..off + 2)?;
+    Some(u16::from_be_bytes([s[0], s[1]]))
+}
+
+fn read_be_u32(bytes: &[u8], off: usize) -> Option<u32> {
+    let s = bytes.get(off..off + 4)?;
+    Some(u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+fn read_be_u64(bytes: &[u8], off: usize) -> Option<u64> {
+    let s = bytes.get(off..off + 8)?;
+    Some(u64::from_be_bytes([
+        s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
+    ]))
+}
+
+fn read_be_var(bytes: &[u8], off: &mut usize, size: u8) -> Option<u64> {
+    match size {
+        0 => Some(0),
+        4 => {
+            let v = u64::from(read_be_u32(bytes, *off)?);
+            *off = off.checked_add(4)?;
+            Some(v)
+        }
+        8 => {
+            let v = read_be_u64(bytes, *off)?;
+            *off = off.checked_add(8)?;
+            Some(v)
+        }
+        _ => None,
+    }
+}
+
+fn next_isobmff_box(bytes: &[u8], pos: usize, limit: usize) -> Option<(usize, usize, [u8; 4])> {
+    if pos + 8 > limit || limit > bytes.len() {
+        return None;
+    }
+    let size32 = read_be_u32(bytes, pos)?;
+    let kind: [u8; 4] = bytes.get(pos + 4..pos + 8)?.try_into().ok()?;
+    let (hdr_len, total_size) = if size32 == 1 {
+        let size64 = usize::try_from(read_be_u64(bytes, pos + 8)?).ok()?;
+        (16usize, size64)
+    } else if size32 == 0 {
+        (8usize, limit.checked_sub(pos)?)
+    } else {
+        (8usize, usize::try_from(size32).ok()?)
+    };
+    if total_size < hdr_len {
+        return None;
+    }
+    let end = pos.checked_add(total_size)?;
+    if end > limit {
+        return None;
+    }
+    Some((pos + hdr_len, end, kind))
+}
+
+fn read_cstr(bytes: &[u8], off: &mut usize) -> Option<String> {
+    let slice = bytes.get(*off..)?;
+    let nul = slice.iter().position(|&b| b == 0)?;
+    let text = std::str::from_utf8(&slice[..nul]).ok()?.to_owned();
+    *off = off.checked_add(nul + 1)?;
+    Some(text)
+}
+
+/// Extracts uncompressed XMP (`mime` / `application/rdf+xml`) from a HEIF/HEIC ISOBMFF container.
+fn scan_heif_xmp(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.get(4..8) != Some(b"ftyp") {
+        return None;
+    }
+    let mut meta_range: Option<(usize, usize)> = None;
+    let mut pos = 0usize;
+    while pos + 8 <= bytes.len() {
+        let (data_start, end, kind) = next_isobmff_box(bytes, pos, bytes.len())?;
+        if &kind == b"meta" {
+            let children_start = data_start.checked_add(4)?;
+            if children_start <= end {
+                meta_range = Some((children_start, end));
+            }
+            break;
+        }
+        pos = end;
+    }
+    let (meta_start, meta_end) = meta_range?;
+
+    let mut primary_id: Option<u32> = None;
+    let mut xmp_ids: Vec<u32> = Vec::new();
+    let mut cdsc_refs: Vec<(u32, Vec<u32>)> = Vec::new();
+    let mut idat_range: Option<(usize, usize)> = None;
+    let mut iloc_slice: Option<&[u8]> = None;
+
+    let mut mpos = meta_start;
+    while mpos + 8 <= meta_end {
+        let (cstart, cend, ckind) = next_isobmff_box(bytes, mpos, meta_end)?;
+        let payload = bytes.get(cstart..cend)?;
+        match &ckind {
+            b"pitm" => {
+                let ver = *payload.first()?;
+                primary_id = if ver == 0 {
+                    read_be_u16(payload, 4).map(u32::from)
+                } else {
+                    read_be_u32(payload, 4)
+                };
+            }
+            b"idat" => {
+                idat_range = Some((cstart, cend));
+            }
+            b"iloc" => {
+                iloc_slice = Some(payload);
+            }
+            b"iinf" => {
+                let ver = *payload.first()?;
+                let (count, mut ipos) = if ver == 0 {
+                    (usize::from(read_be_u16(payload, 4)?), 6usize)
+                } else {
+                    (usize::try_from(read_be_u32(payload, 4)?).ok()?, 8usize)
+                };
+                for _ in 0..count {
+                    let (estart, eend, ekind) = next_isobmff_box(payload, ipos, payload.len())?;
+                    ipos = eend;
+                    if &ekind != b"infe" {
+                        continue;
+                    }
+                    let ep = payload.get(estart..eend)?;
+                    let ever = *ep.first()?;
+                    let (item_id, mut cur) = if ever == 2 {
+                        (u32::from(read_be_u16(ep, 4)?), 8usize)
+                    } else if ever == 3 {
+                        (read_be_u32(ep, 4)?, 10usize)
+                    } else {
+                        continue;
+                    };
+                    let item_type = ep.get(cur..cur + 4)?;
+                    cur += 4;
+                    if item_type != b"mime" {
+                        continue;
+                    }
+                    let _item_name = read_cstr(ep, &mut cur)?;
+                    let content_type = read_cstr(ep, &mut cur)?;
+                    let content_encoding = if cur < ep.len() {
+                        read_cstr(ep, &mut cur).unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
+                    if content_type.eq_ignore_ascii_case("application/rdf+xml")
+                        && content_encoding.is_empty()
+                    {
+                        xmp_ids.push(item_id);
+                    }
+                }
+            }
+            b"iref" => {
+                let ver = *payload.first()?;
+                let mut rpos = 4usize;
+                while rpos + 8 <= payload.len() {
+                    let (rstart, rend, rkind) = next_isobmff_box(payload, rpos, payload.len())?;
+                    rpos = rend;
+                    if &rkind != b"cdsc" {
+                        continue;
+                    }
+                    let rp = payload.get(rstart..rend)?;
+                    let (from_id, mut cur) = if ver == 0 {
+                        (u32::from(read_be_u16(rp, 0)?), 2usize)
+                    } else {
+                        (read_be_u32(rp, 0)?, 4usize)
+                    };
+                    let ref_count = usize::from(read_be_u16(rp, cur)?);
+                    cur += 2;
+                    let mut targets = Vec::with_capacity(ref_count.min(64));
+                    for _ in 0..ref_count {
+                        let to_id = if ver == 0 {
+                            let id = u32::from(read_be_u16(rp, cur)?);
+                            cur += 2;
+                            id
+                        } else {
+                            let id = read_be_u32(rp, cur)?;
+                            cur += 4;
+                            id
+                        };
+                        targets.push(to_id);
+                    }
+                    cdsc_refs.push((from_id, targets));
+                }
+            }
+            _ => {}
+        }
+        mpos = cend;
+    }
+
+    if xmp_ids.is_empty() {
+        return None;
+    }
+    let target_id = primary_id
+        .and_then(|pid| {
+            xmp_ids.iter().copied().find(|&xid| {
+                cdsc_refs
+                    .iter()
+                    .any(|(from, tos)| *from == xid && tos.contains(&pid))
+            })
+        })
+        .unwrap_or(xmp_ids[0]);
+
+    let iloc = iloc_slice?;
+    let ver = *iloc.first()?;
+    if ver > 2 {
+        return None;
+    }
+    let b4 = *iloc.get(4)?;
+    let b5 = *iloc.get(5)?;
+    let offset_size = b4 >> 4;
+    let length_size = b4 & 0x0F;
+    let base_offset_size = b5 >> 4;
+    let index_size = if ver == 1 || ver == 2 { b5 & 0x0F } else { 0 };
+    if ![0, 4, 8].contains(&offset_size)
+        || ![0, 4, 8].contains(&length_size)
+        || ![0, 4, 8].contains(&base_offset_size)
+        || ![0, 4, 8].contains(&index_size)
+    {
+        return None;
+    }
+    let (item_count, mut cur) = if ver < 2 {
+        (usize::from(read_be_u16(iloc, 6)?), 8usize)
+    } else {
+        (usize::try_from(read_be_u32(iloc, 6)?).ok()?, 10usize)
+    };
+    for _ in 0..item_count {
+        let item_id = if ver < 2 {
+            let id = u32::from(read_be_u16(iloc, cur)?);
+            cur += 2;
+            id
+        } else {
+            let id = read_be_u32(iloc, cur)?;
+            cur += 4;
+            id
+        };
+        let construction_method = if ver == 1 || ver == 2 {
+            let cm = read_be_u16(iloc, cur)? & 0x000F;
+            cur += 2;
+            cm as u8
+        } else {
+            0u8
+        };
+        let data_ref_index = read_be_u16(iloc, cur)?;
+        cur += 2;
+        let base_offset = read_be_var(iloc, &mut cur, base_offset_size)?;
+        let extent_count = usize::from(read_be_u16(iloc, cur)?);
+        cur += 2;
+
+        let mut extents = Vec::new();
+        for _ in 0..extent_count {
+            if (ver == 1 || ver == 2) && index_size > 0 {
+                let _ = read_be_var(iloc, &mut cur, index_size)?;
+            }
+            let ext_offset = read_be_var(iloc, &mut cur, offset_size)?;
+            let ext_length = read_be_var(iloc, &mut cur, length_size)?;
+            if item_id == target_id {
+                extents.push((ext_offset, ext_length));
+            }
+        }
+        if item_id == target_id {
+            if data_ref_index != 0 || construction_method > 1 {
+                return None;
+            }
+            let mut out = Vec::new();
+            for (ext_offset, ext_length) in extents {
+                let len = usize::try_from(ext_length).ok()?;
+                if out.len().saturating_add(len) > MAX_XMP_BYTES + 1 {
+                    // Signal oversized XMP so extract() emits the standard xmp_limit warning.
+                    return Some(vec![b' '; MAX_XMP_BYTES + 1]);
+                }
+                let rel = usize::try_from(base_offset.checked_add(ext_offset)?).ok()?;
+                let slice = if construction_method == 0 {
+                    bytes.get(rel..rel.checked_add(len)?)?
+                } else {
+                    let (idat_start, idat_end) = idat_range?;
+                    let idat = bytes.get(idat_start..idat_end)?;
+                    idat.get(rel..rel.checked_add(len)?)?
+                };
+                out.extend_from_slice(slice);
+            }
+            return (!out.is_empty()).then_some(out);
+        }
     }
     None
 }

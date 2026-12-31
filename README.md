@@ -70,7 +70,7 @@ web/IMG_1.jpg.128.avif   Thumbnail
 | `--timezone <Zone>` | keine | Zeitzone für Aufnahmezeiten ohne eigenen Versatz: IANA-Name, `UTC` oder Versatz wie `+02:00` |
 | `--tag-model <FILE>` | `clip-vit-b32-vision-fp16.onnx` neben dem Programm | Ort der Modelldatei für die Schlagwörter |
 | `--weather` | aus | fragt das Wetter zur Aufnahme bei Open-Meteo ab; nur für nicht kommerzielle Nutzung |
-| `--write-original` | aus | Opt-in: schreibt Adressdaten, Zeitzone, Flagge, Keywords, Beschreibung, Copyright und Wetter verlustfrei ins Original (JPEG/PNG/WebP) |
+| `--write-original` | aus | Opt-in: schreibt Adressdaten, Zeitzone, Flagge, Keywords, Beschreibung, Copyright und Wetter verlustfrei ins Original (JPEG/PNG/WebP/HEIC) |
 | `--write-overwrite` | aus | überschreibt bestehende Ziel-Tags beim Original-Writeback (überschreibt `[writeback].overwrite = false`) |
 | `--copyright <TEXT>` | leer | setzt den Copyright-Hinweis für JSON und Original-Writeback (EXIF, IPTC, XMP; überschreibt `[copyright].notice`) |
 | `--describe` | aus | Opt-in: generiert fehlende Bildbeschreibungen per lokalem VLM (oMLX unter macOS, sonst Ollama) |
@@ -226,8 +226,9 @@ ermittelte Metadaten verlustfrei (ohne Bild-Rekodierung) und atomar in reinem Ru
 Original zurück:
 
 - **Unterstützte Formate:** JPEG (APP1 EXIF `Copyright` + APP1 XMP + APP13 IPTC), PNG
-  (`eXIf` + `iTXt` XMP) und WebP (RIFF `EXIF` + `XMP ` + `VP8X`). Andere Formate
-  (TIFF, BMP, HEIC/HEIF, AVIF) bleiben unverändert und erhalten eine nicht-fatale Warnung.
+  (`eXIf` + `iTXt` XMP), WebP (RIFF `EXIF` + `XMP ` + `VP8X`) und HEIF/HEIC (ISOBMFF
+  `mime` `application/rdf+xml` XMP + `Exif`-Item). Andere Formate (TIFF, BMP, AVIF)
+  bleiben unverändert und erhalten eine nicht-fatale Warnung.
 - **Schreibbare Kategorien (einzeln schaltbar unter `[writeback]`):**
   - `address`: Land, Region, Ort (englisch und lokal) sowie zusammengesetzte Adressen
     (`Xmp.dc.AddressEnglish`, `Xmp.dc.AddressLocal`)
@@ -263,7 +264,7 @@ Original zurück:
 JPEG, PNG, TIFF, BMP, WebP, HEIC/HEIF und AVIF werden am Inhalt erkannt, nicht an der
 Dateiendung. Andere Dateien in einem Ordner werden übergangen; GIF, RAW-Formate und
 Videos werden nicht verarbeitet. Metadaten liest das Programm aus EXIF, bei JPEG
-zusätzlich aus IPTC und XMP.
+zusätzlich aus IPTC und XMP, sowie XMP aus PNG, WebP und HEIF/HEIC.
 
 ## JSON
 
@@ -372,6 +373,7 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 - [PRD — Sättigungsfreies CLIP-FP16-Modell](docs/prd/clip-fp16-model.md)
 - [PRD — Metadaten-Vervollständigung und Writeback-Korrekturen](docs/prd/metadata-writeback-extensions.md) | [Tech Spec — Metadaten-Vervollständigung und Writeback-Korrekturen](docs/design/metadata-writeback-extensions.md)
 - [PRD — Erweiterte Offline-Länderdaten](docs/prd/country-details-offline.md) | [Tech Spec — Erweiterte Offline-Länderdaten](docs/design/country-details-offline.md)
+- [PRD — XMP-Lesen und Writeback für HEIF/HEIC](docs/prd/heif-xmp-writeback.md) | [Tech Spec — XMP-Lesen und Writeback für HEIF/HEIC](docs/design/heif-xmp-writeback.md)
 - Architekturentscheidungen: [ADR 0001](docs/adr/0001-image-codecs.md),
   [ADR 0002](docs/adr/0002-offline-geodata.md),
   [ADR 0003](docs/adr/0003-geocoding-service.md),
@@ -389,5 +391,6 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
   [ADR 0015](docs/adr/0015-local-vlm-photo-description.md),
   [ADR 0016](docs/adr/0016-clip-fp16-model.md),
   [ADR 0017](docs/adr/0017-metadata-writeback-extensions.md),
-  [ADR 0018](docs/adr/0018-country-details-offline.md)
+  [ADR 0018](docs/adr/0018-country-details-offline.md),
+  [ADR 0019](docs/adr/0019-heif-xmp-writeback.md)
 - [AGENTS.md](AGENTS.md)

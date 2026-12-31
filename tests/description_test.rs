@@ -935,3 +935,67 @@ fn exif_description_syncs_to_xmp_and_png_webp_reread_xmp() -> Result<()> {
     }
     Ok(())
 }
+
+// heif-xmp-writeback AC-4: generated description written to HEIC ISOBMFF XMP is re-read on rerun, skipping VLM
+#[test]
+fn heic_description_writeback_skips_vlm_on_rerun() -> Result<()> {
+    let dir = tempdir()?;
+    let target = dir.path().join("apollo.heic");
+    common::copy_fixture("formats/apollo11.heic", &target)?;
+
+    let (mock_desc, calls) = CountingDescriptionService::ok(
+        "Astronautenbesatzung vor der Mondmission",
+        "omlx",
+        "Qwen3.5-9B-4bit",
+    );
+    let mut settings = base_settings();
+    settings.description.enabled = true;
+    settings.writeback.enabled = true;
+    settings.writeback.description = true;
+    settings.copyright_cli = Some("© 2026 NASA Archive".to_owned());
+    let services = Services {
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
+        timezone: None,
+        description: Some(&mock_desc),
+    };
+
+    // Run 1: generates description via VLM and writes it + copyright into HEIC container.
+    let first = run_with(dir.path(), &settings, &mut |_: &PhotoOutcome| {}, &services)?;
+    assert_eq!(first.processed, 1);
+    assert_eq!(first.failed, 0);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let json1 = read_json(&dir.path().join("web/apollo.heic.json"))?;
+    assert_eq!(json1["description"]["status"], "found");
+    assert_eq!(json1["description"]["source"], "omlx");
+    assert_eq!(
+        json1["description"]["text"],
+        "Astronautenbesatzung vor der Mondmission"
+    );
+
+    // Run 2: reads XMP dc:description and copyright back from HEIC without invoking VLM again.
+    let mut rerun_settings = settings.clone();
+    rerun_settings.copyright_cli = None;
+    let second = run_with(
+        dir.path(),
+        &rerun_settings,
+        &mut |_: &PhotoOutcome| {},
+        &services,
+    )?;
+    assert_eq!(second.processed, 1);
+    assert_eq!(second.failed, 0);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let json2 = read_json(&dir.path().join("web/apollo.heic.json"))?;
+    assert_eq!(json2["description"]["status"], "found");
+    assert_eq!(json2["description"]["source"], "metadata");
+    assert_eq!(
+        json2["description"]["text"],
+        "Astronautenbesatzung vor der Mondmission"
+    );
+    assert_eq!(json2["copyright"]["status"], "found");
+    assert_eq!(json2["copyright"]["source"], "metadata");
+    assert_eq!(json2["copyright"]["text"], "© 2026 NASA Archive");
+    Ok(())
+}
