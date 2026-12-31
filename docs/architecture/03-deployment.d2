@@ -1,0 +1,135 @@
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme: 0
+    pad: 28
+  }
+}
+
+direction: down
+
+classes: {
+  host: {
+    style: {
+      fill: "#f8fafc"
+      stroke: "#64748b"
+      stroke-width: 1.5
+      border-radius: 8
+      font-color: "#0f172a"
+    }
+  }
+  binary: {
+    style: {
+      fill: "#fff7ed"
+      stroke: "#c2410c"
+      stroke-width: 2
+      border-radius: 6
+      font-color: "#0f172a"
+      bold: true
+    }
+  }
+  artifact: {
+    shape: cylinder
+    style: {
+      fill: "#f1f5f9"
+      stroke: "#475569"
+      stroke-width: 1.5
+      font-color: "#0f172a"
+    }
+  }
+  external: {
+    style: {
+      fill: "#eff6ff"
+      stroke: "#1d4ed8"
+      stroke-width: 1.5
+      stroke-dash: 4
+      border-radius: 6
+      font-color: "#1e3a8a"
+    }
+  }
+  ci: {
+    style: {
+      fill: "#f0fdf4"
+      stroke: "#15803d"
+      stroke-width: 1.5
+      border-radius: 6
+      font-color: "#14532d"
+    }
+  }
+}
+
+title: "Deployment View — Local Single Binary & GitHub Release Pipeline" {
+  near: top-center
+  shape: text
+  style: {
+    font-size: 18
+    bold: true
+    font-color: "#0f172a"
+  }
+}
+
+workstation: "User Workstation (macOS ARM64 / Linux x86_64)" {
+  class: host
+
+  bin: "flagged_thumbs\nSingle Native Binary\nEmbedded YuNet, PP-OCRv5,\nGeoNames, CLDR, jiff TZDB" {
+    class: binary
+  }
+
+  clip_model: "clip-vit-b32-vision-fp16.onnx\nOptional External Model (~176 MB)\nSHA-256 Verified" {
+    class: artifact
+  }
+
+  fs: "Local Filesystem\nPhoto Folders + web/\nflagged_thumbs.toml\ncache.json" {
+    class: artifact
+  }
+
+  vlm: "Loopback VLM Server (Opt-in)\noMLX 127.0.0.1:8000 (macOS)\nOllama 127.0.0.1:11434 (Linux)" {
+    class: external
+  }
+
+  bin -> fs: "reads & writes atomically"
+  bin -> clip_model: "loads via rten" {
+    style.stroke-dash: 4
+  }
+  bin -> vlm: "calls HTTP loopback" {
+    style.stroke-dash: 4
+  }
+}
+
+internet: "External HTTPS Services" {
+  class: host
+  direction: right
+
+  geo_apis: "Reverse Geo & Timezone\nNominatim (OSM)\ngeocode.xyz (opt-in)\nGeoNames timezoneJSON (opt-in)" {
+    class: external
+  }
+
+  weather_api: "Historical Weather\nOpen-Meteo Archive API\n(non-commercial opt-in)" {
+    class: external
+  }
+}
+
+github: "GitHub Actions CI & Release" {
+  class: host
+  direction: right
+
+  ci_gates: "CI Gates\nrust.yml (fmt, clippy, test)\nsdd.yml (pre-merge / pre-release)\nsecurity.yml (Trivy, OSV, audit, deny)" {
+    class: ci
+  }
+
+  rel_jobs: "Tagged Release (v*)\nrelease.yml (macOS + Linux .tar.gz,\nSHA256SUMS.txt)\nrelease-sbom.yml (CycloneDX + SPDX)" {
+    class: ci
+  }
+
+  ci_gates -> rel_jobs: "gates release tag"
+}
+
+workstation.bin -> internet.geo_apis: "queries rounded coords (TLS / ring)" {
+  style.stroke-dash: 4
+}
+workstation.bin -> internet.weather_api: "queries 2-dec coords + UTC day" {
+  style.stroke-dash: 4
+}
+github.rel_jobs -> workstation.bin: "distributes signed checksum archives" {
+  style.stroke-dash: 4
+}

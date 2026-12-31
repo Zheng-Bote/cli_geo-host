@@ -1,0 +1,162 @@
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme: 0
+    pad: 28
+  }
+}
+
+direction: down
+
+classes: {
+  layer: {
+    style: {
+      fill: "#f8fafc"
+      stroke: "#94a3b8"
+      stroke-width: 1.5
+      border-radius: 8
+      font-color: "#0f172a"
+    }
+  }
+  component: {
+    style: {
+      fill: "#ffffff"
+      stroke: "#334155"
+      stroke-width: 1.5
+      border-radius: 6
+      font-color: "#0f172a"
+    }
+  }
+  core: {
+    style: {
+      fill: "#fff7ed"
+      stroke: "#c2410c"
+      stroke-width: 2
+      border-radius: 6
+      font-color: "#0f172a"
+    }
+  }
+  storage: {
+    shape: cylinder
+    style: {
+      fill: "#f1f5f9"
+      stroke: "#475569"
+      stroke-width: 1.5
+      font-color: "#0f172a"
+    }
+  }
+  tool: {
+    style: {
+      fill: "#eff6ff"
+      stroke: "#2563eb"
+      stroke-width: 1.5
+      stroke-dash: 4
+      border-radius: 6
+      font-color: "#1e3a8a"
+    }
+  }
+}
+
+title: "Building Block View — 4-Layer Architecture" {
+  near: top-center
+  shape: text
+  style: {
+    font-size: 18
+    bold: true
+    font-color: "#0f172a"
+  }
+}
+
+cli_layer: "Layer 1: CLI & Configuration" {
+  class: layer
+  grid-columns: 3
+
+  main: "src/main.rs\nEntrypoint, --progress,\nExit Codes 0 / 1 / 2" {
+    class: component
+  }
+  cli: "src/cli.rs\nclap Flags & Overrides" {
+    class: component
+  }
+  config: "src/config.rs\nTOML Loader, Env Vars,\nURL & Limit Validators" {
+    class: component
+  }
+}
+
+pipeline_layer: "Layer 2: Pipeline Orchestration (src/pipeline/)" {
+  class: layer
+  grid-columns: 4
+
+  runner: "run.rs + order.rs\nWorker Pool, Budgets,\n--dry-run, --skip-existing" {
+    class: core
+  }
+  io_mods: "discover.rs, names.rs,\noutput.rs, duplicates.rs\nAtomic web/ I/O" {
+    class: component
+  }
+  clients: "http.rs, geocoder.rs,\ngeocode_xyz.rs, timezone.rs,\nweather.rs, description.rs" {
+    class: component
+  }
+  state_wb: "state.rs + writeback.rs\nServiceStateStore,\nLossless Container Writer" {
+    class: component
+  }
+}
+
+stages_layer: "Layer 3: Isolated Processing Stages (src/stages/)" {
+  class: layer
+  grid-columns: 4
+
+  ports: "ports.rs\nStage & Service Traits\n(Place, TZ, Weather, Vision)" {
+    class: core
+  }
+  meta_geo: "metadata.rs, image_convert.rs,\nreversegeo.rs, countryflag.rs,\ntimeline.rs, weather_enrich.rs" {
+    class: component
+  }
+  vision: "ai_tagging.rs, ocr_text.rs,\nface_detection.rs, vision/\nrten ONNX (YuNet, PP-OCRv5, CLIP)" {
+    class: component
+  }
+  redact_thumb: "duplicate.rs,\nprivacy_redact.rs,\nthumbnail.rs (ravif / JPEG)" {
+    class: component
+  }
+}
+
+model_layer: "Layer 4: Shared Data Model (src/model/)" {
+  class: layer
+  grid-columns: 3
+
+  doc_rec: "document.rs + record.rs\nDocument, PhotoRecord\nSCHEMA_VERSION = 1" {
+    class: core
+  }
+  settings: "settings.rs + format.rs\nSettings, StageId,\nStatus, Warning" {
+    class: component
+  }
+  cleanup: "cleanup.rs + fingerprint.rs\nPrivacy Sanitizer,\nSHA-256 & Perceptual Hash" {
+    class: component
+  }
+}
+
+embedded: "Embedded Offline Assets\ndata/places.bin, data/countries.tsv,\ndata/models/*, data/labels/*, jiff TZDB" {
+  class: storage
+}
+
+importer: "tools/geodata-import\nWorkspace CLI (GeoNames + CLDR -> data/)" {
+  class: tool
+}
+
+cli_layer.main -> cli_layer.cli: "parses args"
+cli_layer.cli -> cli_layer.config: "loads TOML"
+cli_layer.main -> pipeline_layer.runner: "invokes run_with_progress"
+
+pipeline_layer.runner -> pipeline_layer.io_mods: "discovers & writes"
+pipeline_layer.runner -> pipeline_layer.clients: "builds services"
+pipeline_layer.runner -> pipeline_layer.state_wb: "caches & writes back"
+
+pipeline_layer.runner -> stages_layer.ports: "executes STAGE_ORDER"
+pipeline_layer.clients -> stages_layer.ports: "implements service traits"
+
+stages_layer.ports -> model_layer.doc_rec: "mutates Document"
+stages_layer.meta_geo -> embedded: "reads offline tables"
+stages_layer.vision -> embedded: "loads embedded ONNX"
+stages_layer.meta_geo -> model_layer.cleanup: "sanitizes raw metadata"
+pipeline_layer.runner -> model_layer.settings: "reads Settings"
+importer -> embedded: "builds reproducible assets" {
+  style.stroke-dash: 4
+}
