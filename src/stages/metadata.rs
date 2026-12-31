@@ -119,8 +119,8 @@ fn extract(bytes: &[u8], settings: &Settings) -> Extracted {
             xmp_packets.push(png_xmp);
         } else if let Some(webp_xmp) = scan_webp_xmp(bytes) {
             xmp_packets.push(webp_xmp);
-        } else if let Some(heif_xmp) = scan_heif_xmp(bytes) {
-            owned_heif_xmp = Some(heif_xmp);
+        } else if let Some(isobmff_xmp) = scan_isobmff_xmp(bytes) {
+            owned_heif_xmp = Some(isobmff_xmp);
         }
     }
     if let Some(heif_xmp) = owned_heif_xmp.as_deref() {
@@ -1049,8 +1049,8 @@ fn read_cstr(bytes: &[u8], off: &mut usize) -> Option<String> {
     Some(text)
 }
 
-/// Extracts uncompressed XMP (`mime` / `application/rdf+xml`) from a HEIF/HEIC ISOBMFF container.
-fn scan_heif_xmp(bytes: &[u8]) -> Option<Vec<u8>> {
+/// Extracts uncompressed XMP (`mime` / `application/rdf+xml`) from a HEIF/HEIC or AVIF ISOBMFF container.
+fn scan_isobmff_xmp(bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.get(4..8) != Some(b"ftyp") {
         return None;
     }

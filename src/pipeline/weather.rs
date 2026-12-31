@@ -1,5 +1,7 @@
 pub use super::http::MAX_RESPONSE_BYTES;
 use super::http::{Clock, SystemClock, Transport, TransportError};
+use super::state::{current_utc_day, CachedWeatherHour, ServiceStateStore};
+use crate::model::{WeatherConfig, DEFAULT_WEATHER_DAILY_LIMIT, DEFAULT_WEATHER_DELAY_MS};
 use crate::stages::ports::{QueryCoord, UtcHour, Weather, WeatherError, WeatherService};
 use jiff::civil::Date;
 use jiff::tz::Offset;
@@ -11,10 +13,11 @@ use std::time::Duration;
 
 /// Open-Meteo archive endpoint (ADR 0009); the address is not configurable.
 pub const ENDPOINT: &str = "https://archive-api.open-meteo.com/v1/archive";
-/// Minimum time between the end of one request and the start of the next.
-pub const MIN_REQUEST_INTERVAL: Duration = Duration::from_millis(200);
-/// Maximum number of HTTP requests per run.
-pub const MAX_REQUESTS: usize = 2000;
+/// Default minimum time between the end of one request and the start of the next.
+pub const MIN_REQUEST_INTERVAL: Duration = Duration::from_millis(DEFAULT_WEATHER_DELAY_MS);
+/// Default maximum number of HTTP requests per UTC day/run.
+pub const MAX_REQUESTS: usize = DEFAULT_WEATHER_DAILY_LIMIT as usize;
+const SERVICE_KEY: &str = "open_meteo";
 const MAX_HOURS: usize = 48;
 const FIRST_DAY: &str = "1940-01-01";
 
@@ -62,20 +65,22 @@ impl DayResponse {
 struct State {
     cache: HashMap<CacheKey, CacheValue>,
     last_finished: Option<Duration>,
-    requests: usize,
     blocked: Option<String>,
 }
 
 /// Caching, rate-limited Open-Meteo client implementing [`WeatherService`].
 pub struct OpenMeteo {
+    daily_limit: u32,
+    delay: Duration,
     transport: Arc<dyn Transport>,
     clock: Arc<dyn Clock>,
+    store: Arc<ServiceStateStore>,
     today: Arc<dyn Fn() -> Date + Send + Sync>,
     state: Mutex<State>,
 }
 
 impl OpenMeteo {
-    /// Creates a client using the system clock and the current UTC date.
+    /// Creates a client using default limits, an in-memory store, the system clock and UTC date.
     pub fn new<T>(transport: T) -> Self
     where
         T: Transport + 'static,
@@ -83,24 +88,76 @@ impl OpenMeteo {
         Self::with_clock(transport, SystemClock::new(), system_today)
     }
 
-    /// Creates a client with a custom monotonic clock and UTC date source.
+    /// Creates a client with default limits, an in-memory store, a custom clock and UTC date.
     pub fn with_clock<T, C, F>(transport: T, clock: C, today: F) -> Self
     where
         T: Transport + 'static,
         C: Clock + 'static,
         F: Fn() -> Date + Send + Sync + 'static,
     {
+        let store = Arc::new(ServiceStateStore::in_memory(current_utc_day()));
+        Self::with_config(WeatherConfig::default(), transport, clock, store, today)
+    }
+
+    /// Creates a client from explicit configuration, clock, persistent state store and UTC date.
+    pub fn with_config<T, C, F>(
+        config: WeatherConfig,
+        transport: T,
+        clock: C,
+        store: Arc<ServiceStateStore>,
+        today: F,
+    ) -> Self
+    where
+        T: Transport + 'static,
+        C: Clock + 'static,
+        F: Fn() -> Date + Send + Sync + 'static,
+    {
+        let delay = Duration::from_millis(config.delay_ms.max(DEFAULT_WEATHER_DELAY_MS));
         Self {
+            daily_limit: config.daily_limit,
+            delay,
             transport: Arc::new(transport),
             clock: Arc::new(clock),
+            store,
             today: Arc::new(today),
             state: Mutex::new(State {
                 cache: HashMap::new(),
                 last_finished: None,
-                requests: 0,
                 blocked: None,
             }),
         }
+    }
+}
+
+fn day_to_cached(response: &DayResponse) -> Vec<CachedWeatherHour> {
+    response
+        .hours
+        .iter()
+        .map(|h| CachedWeatherHour {
+            time: h.time.clone(),
+            temperature_c: h.temperature_c,
+            wmo_code: h.wmo_code,
+            humidity_percent: h.humidity_percent,
+            precipitation_mm: h.precipitation_mm,
+            is_day: h.is_day,
+        })
+        .collect()
+}
+
+fn day_from_cached(hours: Vec<CachedWeatherHour>) -> DayResponse {
+    DayResponse {
+        hours: hours
+            .into_iter()
+            .take(MAX_HOURS)
+            .map(|h| HourValues {
+                time: h.time,
+                temperature_c: h.temperature_c,
+                wmo_code: h.wmo_code,
+                humidity_percent: h.humidity_percent,
+                precipitation_mm: h.precipitation_mm,
+                is_day: h.is_day,
+            })
+            .collect(),
     }
 }
 
@@ -120,11 +177,10 @@ impl WeatherService for OpenMeteo {
             return Err(WeatherError::OutOfRange);
         }
         let request_hour = hour.request_hour();
-        let key = (
-            at.latitude().to_bits(),
-            at.longitude().to_bits(),
-            day.clone(),
-        );
+        let latitude = at.latitude();
+        let longitude = at.longitude();
+        let key = (latitude.to_bits(), longitude.to_bits(), day.clone());
+        let store_key = format!("{latitude:.2},{longitude:.2}:{day}");
         let mut state = match self.state.lock() {
             Ok(state) => state,
             Err(poisoned) => poisoned.into_inner(),
@@ -135,23 +191,31 @@ impl WeatherService for OpenMeteo {
                 Err(error) => Err(error.clone()),
             };
         }
+        if let Some(persisted) = self.store.get_weather_day(&store_key) {
+            let response = day_from_cached(persisted);
+            let answer = Ok(response.at(&request_hour));
+            state.cache.insert(key, Ok(response));
+            return answer;
+        }
         if let Some(reason) = &state.blocked {
             return Err(WeatherError::Blocked(reason.clone()));
         }
-        if state.requests >= MAX_REQUESTS {
+        if self.store.quota_used(SERVICE_KEY) >= self.daily_limit {
             let error = WeatherError::LimitReached;
             state.cache.insert(key, Err(error.clone()));
             return Err(error);
         }
         if let Some(finished) = state.last_finished {
             let elapsed = self.clock.now().saturating_sub(finished);
-            if elapsed < MIN_REQUEST_INTERVAL {
-                self.clock.sleep(MIN_REQUEST_INTERVAL - elapsed);
+            if elapsed < self.delay {
+                self.clock.sleep(self.delay - elapsed);
             }
         }
-        state.requests += 1;
-        let latitude = at.latitude();
-        let longitude = at.longitude();
+        if !self.store.try_consume_quota(SERVICE_KEY, self.daily_limit) {
+            let error = WeatherError::LimitReached;
+            state.cache.insert(key, Err(error.clone()));
+            return Err(error);
+        }
         let url = format!(
             "{ENDPOINT}?latitude={latitude:.2}&longitude={longitude:.2}&start_date={day}&end_date={day}&timezone=GMT&hourly=temperature_2m,weather_code,relative_humidity_2m,precipitation,is_day"
         );
@@ -171,6 +235,10 @@ impl WeatherService for OpenMeteo {
                 Err(WeatherError::Unavailable("request failed".to_owned()))
             }
         };
+        if let Ok(response) = &outcome {
+            self.store
+                .put_weather_day(store_key, day_to_cached(response));
+        }
         let answer = match &outcome {
             Ok(response) => Ok(response.at(&request_hour)),
             Err(error) => Err(error.clone()),

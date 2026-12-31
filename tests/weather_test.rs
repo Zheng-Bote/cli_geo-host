@@ -1116,3 +1116,91 @@ fn limits_hold_for_many_threads() -> Result<()> {
     assert_eq!(lock(&shared).calls.len(), 1);
     Ok(())
 }
+
+// avif-cache-cli-ux AC-2: OpenMeteo persists day responses and daily UTC quota in ServiceStateStore across runs
+#[test]
+fn persistent_weather_cache_and_daily_quota_across_runs() -> Result<()> {
+    use flagged_thumbs::model::WeatherConfig;
+    use flagged_thumbs::pipeline::state::ServiceStateStore;
+
+    let dir = tempdir()?;
+    let state_path = dir.path().join("cache.json");
+    let today = date(2026, 5, 3)?;
+
+    // Run 1: fetch one day with daily_limit = 1, persist state to disk.
+    let (store1, notice1) = ServiceStateStore::open(state_path.clone(), "2026-05-03");
+    assert!(notice1.is_none());
+    let store1 = Arc::new(store1);
+    let shared1 = Arc::new(Mutex::new(FakeShared::default()));
+    let cfg = WeatherConfig {
+        enabled: true,
+        daily_limit: 1,
+        delay_ms: 250,
+    };
+    let client1 = OpenMeteo::with_config(
+        cfg.clone(),
+        Arc::new(FakeTransport {
+            shared: Arc::clone(&shared1),
+            replies: Mutex::new(VecDeque::new()),
+            fallback: Box::new(|url| Reply::Body(valid_body_for_day(&url_day(url)))),
+        }),
+        Arc::new(FakeClock {
+            shared: Arc::clone(&shared1),
+        }),
+        Arc::clone(&store1),
+        move || today,
+    );
+    let munich = QueryCoord::new(48.137, 11.575)?;
+    let w1 = client1.at(munich, hour("2026-05-02T14:00:00Z")?)?;
+    assert!(w1.is_some());
+    assert_eq!(lock(&shared1).calls.len(), 1);
+    assert_eq!(store1.quota_used("open_meteo"), 1);
+    store1.save().map_err(|err| anyhow!("{err}"))?;
+
+    // Verify persisted state file contains rounded key only and schema_version 1.
+    let state_json: Value = serde_json::from_slice(&fs::read(&state_path)?)?;
+    assert_eq!(state_json["schema_version"], 1);
+    assert!(state_json["weather"]["48.14,11.58:2026-05-02"].is_object());
+    assert_eq!(state_json["quotas"]["open_meteo"]["count"], 1);
+
+    // Run 2 (new process/store on the same UTC day):
+    // - Same place & day (even different hour!) hits persistent cache with 0 HTTP calls.
+    // - Different day hits persisted daily quota (1/1) without any HTTP call.
+    let (store2, notice2) = ServiceStateStore::open(state_path.clone(), "2026-05-03");
+    assert!(notice2.is_none());
+    let store2 = Arc::new(store2);
+    let shared2 = Arc::new(Mutex::new(FakeShared::default()));
+    let client2 = OpenMeteo::with_config(
+        cfg,
+        Arc::new(FakeTransport {
+            shared: Arc::clone(&shared2),
+            replies: Mutex::new(VecDeque::new()),
+            fallback: Box::new(|_| Reply::Other("must not hit network".to_owned())),
+        }),
+        Arc::new(FakeClock {
+            shared: Arc::clone(&shared2),
+        }),
+        Arc::clone(&store2),
+        move || today,
+    );
+    let cached_other_hour = client2.at(munich, hour("2026-05-02T08:00:00Z")?)?;
+    assert!(cached_other_hour.is_some());
+    assert_eq!(lock(&shared2).calls.len(), 0);
+
+    let uncached_day = client2.at(munich, hour("2026-05-01T08:00:00Z")?);
+    assert!(matches!(uncached_day, Err(WeatherError::LimitReached)));
+    assert_eq!(lock(&shared2).calls.len(), 0);
+
+    // Backward compatibility: loading an older schema v1 state file without `weather` key succeeds.
+    let old_path = dir.path().join("old-v1.json");
+    fs::write(
+        &old_path,
+        b"{\"schema_version\":1,\"quotas\":{},\"places\":{},\"timezones\":{}}\n",
+    )?;
+    let (old_store, old_notice) = ServiceStateStore::open(old_path, "2026-05-03");
+    assert!(old_notice.is_none());
+    assert!(old_store
+        .get_weather_day("48.14,11.58:2026-05-02")
+        .is_none());
+    Ok(())
+}

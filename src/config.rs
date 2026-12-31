@@ -8,10 +8,10 @@ use crate::model::{
     DEFAULT_DESCRIPTION_TIMEOUT_SECS, DEFAULT_GEOCODER_URL, DEFAULT_NOMINATIM_DAILY_LIMIT,
     DEFAULT_NOMINATIM_DELAY_MS, DEFAULT_QUERY_DECIMALS, DEFAULT_REDACT_BLOCK_SIZE,
     DEFAULT_REDACT_BLUR_SIGMA_TENTHS, DEFAULT_TIMEZONE_DAILY_LIMIT, DEFAULT_TIMEZONE_DELAY_MS,
-    DEFAULT_TIMEZONE_URL, MAX_AI_TAG_COUNT, MAX_DAILY_LIMIT, MAX_DELAY_MS,
-    MAX_DESCRIPTION_MAX_DIMENSION, MAX_DESCRIPTION_TIMEOUT_SECS, MAX_REDACT_BLOCK_SIZE,
-    MAX_REDACT_BLUR_SIGMA_TENTHS, MIN_DESCRIPTION_MAX_DIMENSION, MIN_DESCRIPTION_TIMEOUT_SECS,
-    MIN_REDACT_BLOCK_SIZE, MIN_REDACT_BLUR_SIGMA_TENTHS,
+    DEFAULT_TIMEZONE_URL, DEFAULT_WEATHER_DAILY_LIMIT, DEFAULT_WEATHER_DELAY_MS, MAX_AI_TAG_COUNT,
+    MAX_DAILY_LIMIT, MAX_DELAY_MS, MAX_DESCRIPTION_MAX_DIMENSION, MAX_DESCRIPTION_TIMEOUT_SECS,
+    MAX_REDACT_BLOCK_SIZE, MAX_REDACT_BLUR_SIGMA_TENTHS, MIN_DESCRIPTION_MAX_DIMENSION,
+    MIN_DESCRIPTION_TIMEOUT_SECS, MIN_REDACT_BLOCK_SIZE, MIN_REDACT_BLUR_SIGMA_TENTHS,
 };
 use serde::Deserialize;
 use std::env;
@@ -119,6 +119,8 @@ struct RawAiTagging {
 #[serde(deny_unknown_fields)]
 struct RawWeather {
     enabled: Option<bool>,
+    daily_limit: Option<u32>,
+    delay_seconds: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -215,7 +217,7 @@ pub fn parse_toml(text: &str) -> Result<LoadedConfig, String> {
     let cache = build_cache(raw.cache)?;
     let models = build_models(raw.models)?;
     let ai_tagging = build_ai_tagging(raw.ai_tagging)?;
-    let weather = build_weather(raw.weather);
+    let weather = build_weather(raw.weather)?;
     let privacy_redact = build_privacy_redact(raw.privacy_redact)?;
     let writeback = build_writeback(raw.writeback);
     let description = build_description(raw.description)?;
@@ -405,13 +407,22 @@ fn build_ai_tagging(raw: Option<RawAiTagging>) -> Result<AiTaggingConfig, String
     })
 }
 
-fn build_weather(raw: Option<RawWeather>) -> WeatherConfig {
+fn build_weather(raw: Option<RawWeather>) -> Result<WeatherConfig, String> {
     let Some(raw) = raw else {
-        return WeatherConfig::default();
+        return Ok(WeatherConfig::default());
     };
-    WeatherConfig {
-        enabled: raw.enabled.unwrap_or(false),
-    }
+    let enabled = raw.enabled.unwrap_or(false);
+    let daily_limit = raw.daily_limit.unwrap_or(DEFAULT_WEATHER_DAILY_LIMIT);
+    validate_daily_limit(daily_limit, "weather.daily_limit")?;
+    let delay_ms = match raw.delay_seconds {
+        Some(seconds) => validate_delay_seconds(seconds, "weather.delay_seconds", 0.2)?,
+        None => DEFAULT_WEATHER_DELAY_MS,
+    };
+    Ok(WeatherConfig {
+        enabled,
+        daily_limit,
+        delay_ms,
+    })
 }
 
 fn build_privacy_redact(raw: Option<RawPrivacyRedact>) -> Result<PrivacyRedactConfig, String> {

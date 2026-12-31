@@ -1,8 +1,8 @@
-# Beispielkonfiguration für flagged_thumbs (ADR 0011, ADR 0012, ADR 0013, ADR 0014, ADR 0015, ADR 0017).
+# Beispielkonfiguration für flagged_thumbs (ADR 0011–0020).
 # Kopieren nach `flagged_thumbs.toml` oder per `--config <Datei>` übergeben.
 # Kommandozeilenoptionen (--geocoder-url, --gps-decimals, --timezone, --tag-model,
 # --weather, --no-redact, --write-original, --write-overwrite, --copyright, --describe,
-# --offline) überschreiben die entsprechenden Einstellungen dieser Datei.
+# --dry-run, --skip-existing, --progress, --offline) überschreiben die entsprechenden Einstellungen dieser Datei.
 
 [nominatim]
 # Reverse-Geocoding-Endpunkt (nur https://, ohne Query/Fragment/Zugangsdaten).
@@ -64,7 +64,12 @@ max_tags = 5
 
 [weather]
 # Wetterabfrage über Open-Meteo (nur für nicht kommerzielle Nutzung; überschreibbar per --weather / --offline).
+# Antworten und Tageszähler werden über [cache] persistent in `cache.json` gespeichert.
 enabled = false
+# Maximale Anzahl Open-Meteo-Anfragen pro UTC-Tag (Vorgabe: 2000; Open-Meteo erlaubt < 10000/Tag).
+daily_limit = 2000
+# Mindestabstand in Sekunden zwischen Open-Meteo-Anfragen (mindestens 0.2).
+delay_seconds = 0.2
 
 [privacy_redact]
 # Schwärzung erkannter Gesichter und Kennzeichen (überschreibbar per --no-redact).
@@ -87,7 +92,7 @@ notice = ""
 
 [writeback]
 # Optionales, verlustfreies Zurückschreiben ermittelter Metadaten ins Originalfoto (Opt-in, Standard: false).
-# Unterstützt JPEG (EXIF + XMP + IPTC), PNG (eXIf + XMP iTXt), WebP (RIFF EXIF + XMP) und HEIF/HEIC (ISOBMFF EXIF + XMP);
+# Unterstützt JPEG (EXIF + XMP + IPTC), PNG (eXIf + XMP iTXt), WebP (RIFF EXIF + XMP) sowie HEIF/HEIC und AVIF (ISOBMFF EXIF + XMP);
 # überschreibbar per `--write-original` und `--write-overwrite`.
 enabled = false
 # Adressdaten (englisch + lokal) schreiben.

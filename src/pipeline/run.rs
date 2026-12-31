@@ -101,7 +101,29 @@ pub struct PhotoOutcome {
 
 struct FinishedPhoto {
     outcome: PhotoOutcome,
+    without_thumbnails: bool,
     fingerprint: Option<Fingerprint>,
+}
+
+enum PhotoAttempt {
+    Processed {
+        message: Option<String>,
+        without_thumbnails: bool,
+        fingerprint: Option<Fingerprint>,
+    },
+    Skipped,
+}
+
+#[derive(Debug, Deserialize)]
+struct ExistingRecordHeader {
+    schema_version: u32,
+    #[serde(default)]
+    redaction: Option<ExistingRedaction>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ExistingRedaction {
+    status: String,
 }
 
 /// Counts of a completed run.
@@ -304,6 +326,18 @@ pub fn run<F>(input: &Path, settings: &Settings, on_photo: &mut F) -> Result<Run
 where
     F: FnMut(&PhotoOutcome),
 {
+    run_with_progress(input, settings, &mut |_, _, outcome| on_photo(outcome))
+}
+
+/// Runs the pipeline on one input path, reporting `(done, total, outcome)` after each photo.
+pub fn run_with_progress<F>(
+    input: &Path,
+    settings: &Settings,
+    on_progress: &mut F,
+) -> Result<RunReport, RunError>
+where
+    F: FnMut(usize, usize, &PhotoOutcome),
+{
     let discovery = discover::discover(input, settings.recursive)?;
     let text = LazyTextReader::from_config(settings.models.clone());
     let faces = LazyFaceFinder::from_config(settings.models.clone());
@@ -320,7 +354,7 @@ where
         timezone: None,
         description: None,
     };
-    let mut report = run_discovered(input, discovery, settings, on_photo, &services)?;
+    let mut report = run_discovered(input, discovery, settings, on_progress, &services)?;
     if let Some(notice) = notice {
         report.notices.push(notice);
     }
@@ -338,42 +372,57 @@ where
     F: FnMut(&PhotoOutcome),
 {
     let discovery = discover::discover(input, settings.recursive)?;
-    run_discovered(input, discovery, settings, on_photo, services)
+    run_discovered(
+        input,
+        discovery,
+        settings,
+        &mut |_, _, outcome| on_photo(outcome),
+        services,
+    )
 }
 
 fn run_discovered<F>(
     input: &Path,
     discovery: discover::Discovery,
     settings: &Settings,
-    on_photo: &mut F,
+    on_progress: &mut F,
     services: &Services<'_>,
 ) -> Result<RunReport, RunError>
 where
-    F: FnMut(&PhotoOutcome),
+    F: FnMut(usize, usize, &PhotoOutcome),
 {
     let root = match discovery.mode {
         InputMode::Folder => input,
         InputMode::Single => names::folder_of(input),
     };
-    let skipped = discovery.skipped;
+    let mut skipped = discovery.skipped;
     let photos = discovery.photos;
+    let total = photos.len() + discovery.unreadable.len();
+    let mut completed = 0usize;
     let mut processed = 0usize;
     let mut failed = 0usize;
     for (path, reason) in discovery.unreadable {
         failed += 1;
-        on_photo(&PhotoOutcome {
-            message: Some(format!("{}: cannot read: {reason}", path.display())),
-            path,
-            status: PhotoStatus::Failed,
-        });
+        completed += 1;
+        on_progress(
+            completed,
+            total,
+            &PhotoOutcome {
+                message: Some(format!("{}: cannot read: {reason}", path.display())),
+                path,
+                status: PhotoStatus::Failed,
+            },
+        );
     }
     // Once per folder and before any thread writes, so that no thread sees files of another one.
     let webs: BTreeSet<PathBuf> = photos.iter().map(|path| names::output_dir(path)).collect();
     let redact_enabled = !settings.no_redact && settings.privacy_redact.enabled;
-    for web in &webs {
-        if let Ok(WebState::Directory) = output::check_web_dir(web) {
-            // Not fatal: a photo reports its own error if the folder is unusable.
-            let _ = output::cleanup_stale_temps(web, SystemTime::now(), redact_enabled);
+    if !settings.dry_run {
+        for web in &webs {
+            if let Ok(WebState::Directory) = output::check_web_dir(web) {
+                // Not fatal: a photo reports its own error if the folder is unusable.
+                let _ = output::cleanup_stale_temps(web, SystemTime::now(), redact_enabled);
+            }
         }
     }
     if photos.is_empty() {
@@ -447,7 +496,13 @@ where
     };
     let weather_enabled = settings.weather || settings.weather_config.enabled;
     let open_meteo = if weather_enabled && !settings.offline && services.weather.is_none() {
-        Some(OpenMeteo::new(HttpTransport::new()))
+        Some(OpenMeteo::with_config(
+            settings.weather_config.clone(),
+            HttpTransport::new(),
+            SystemClock::new(),
+            Arc::clone(&state_store),
+            system_today,
+        ))
     } else {
         None
     };
@@ -525,13 +580,14 @@ where
         drop(sender);
         let mut finished = Vec::with_capacity(photo_count);
         while let Ok(photo) = receiver.recv() {
-            on_photo(&photo.outcome);
+            completed += 1;
+            on_progress(completed, total, &photo.outcome);
             finished.push(photo);
         }
         finished
     });
 
-    if !settings.offline {
+    if !settings.offline && !settings.dry_run {
         if let Err(error) = state_store.save() {
             state_notices.push(format!("cannot save cache state: {error}"));
         }
@@ -543,12 +599,12 @@ where
         match finished.outcome.status {
             PhotoStatus::Processed => {
                 processed += 1;
-                if finished.outcome.message.is_some() {
+                if finished.without_thumbnails {
                     without_thumbnails += 1;
                 }
             }
             PhotoStatus::Failed => failed += 1,
-            PhotoStatus::Skipped => {}
+            PhotoStatus::Skipped => skipped += 1,
         }
         let participant = if finished.outcome.status == PhotoStatus::Processed {
             finished.fingerprint.as_ref().and_then(|fingerprint| {
@@ -563,7 +619,7 @@ where
         }
     }
     let mut notices = state_notices;
-    if participants.len() >= 2 {
+    if !settings.dry_run && participants.len() >= 2 {
         participants.sort_by(|left, right| left.1.cmp(&right.1));
         let entries: Vec<duplicates::Entry> = participants
             .iter()
@@ -636,27 +692,46 @@ fn process_photo(
         )
     }));
     match result {
-        Ok(Ok((message, fingerprint))) => FinishedPhoto {
+        Ok(Ok(PhotoAttempt::Processed {
+            message,
+            without_thumbnails,
+            fingerprint,
+        })) => FinishedPhoto {
             outcome: PhotoOutcome {
                 path: path.to_path_buf(),
                 status: PhotoStatus::Processed,
                 message,
             },
+            without_thumbnails,
             fingerprint,
         },
+        Ok(Ok(PhotoAttempt::Skipped)) => FinishedPhoto {
+            outcome: PhotoOutcome {
+                path: path.to_path_buf(),
+                status: PhotoStatus::Skipped,
+                message: None,
+            },
+            without_thumbnails: false,
+            fingerprint: None,
+        },
         Ok(Err(error)) => {
-            cleanup_failed_outputs(path);
+            if !settings.dry_run {
+                cleanup_failed_outputs(path);
+            }
             FinishedPhoto {
                 outcome: PhotoOutcome {
                     path: path.to_path_buf(),
                     status: PhotoStatus::Failed,
                     message: Some(format!("{}: {error}", path.display())),
                 },
+                without_thumbnails: false,
                 fingerprint: None,
             }
         }
         Err(payload) => {
-            cleanup_failed_outputs(path);
+            if !settings.dry_run {
+                cleanup_failed_outputs(path);
+            }
             FinishedPhoto {
                 outcome: PhotoOutcome {
                     path: path.to_path_buf(),
@@ -667,6 +742,7 @@ fn process_photo(
                         panic_message(payload)
                     )),
                 },
+                without_thumbnails: false,
                 fingerprint: None,
             }
         }
@@ -687,9 +763,12 @@ fn process_photo_attempt(
     description: Option<&dyn DescriptionService>,
     slots: &ModelSlots,
     services: &Services<'_>,
-) -> Result<(Option<String>, Option<Fingerprint>), PhotoError> {
+) -> Result<PhotoAttempt, PhotoError> {
     let target = photo_target(path, settings)?;
     output::check_web_dir(&target.web)?;
+    if settings.skip_existing && is_existing_up_to_date(path, &target, settings) {
+        return Ok(PhotoAttempt::Skipped);
+    }
     let len = fs::metadata(path)
         .map_err(|source| PhotoError::Read { source })?
         .len();
@@ -762,7 +841,7 @@ fn process_photo_attempt(
         }
     }
     let redact_disabled = settings.no_redact || !settings.privacy_redact.enabled;
-    let without_thumbnails = if !redact_disabled && doc.display_image().is_err() {
+    let without_thumbnails_msg = if !redact_disabled && doc.display_image().is_err() {
         let reason = doc
             .warnings()
             .iter()
@@ -774,12 +853,39 @@ fn process_photo_attempt(
     } else {
         None
     };
+    let without_thumbnails = without_thumbnails_msg.is_some();
     for thumbnail in doc.thumbnails_mut() {
         thumbnail.file_name = Some(names::thumbnail_file_name(
             &target.name,
             thumbnail.size,
             thumbnail.format,
         )?);
+    }
+    let json_name = names::json_file_name(&target.name)?;
+    if settings.dry_run {
+        let would_writeback = writeback::would_apply(&doc);
+        let record = doc.photo_record(Timestamp::now())?;
+        serde_json::to_vec(&record).map_err(|error| PhotoError::Json(error.to_string()))?;
+        let wb_note = if would_writeback {
+            ", would write original"
+        } else {
+            ""
+        };
+        let dry_msg = format!(
+            "dry-run: {} -> web/{json_name} ({} thumbnail(s){wb_note})",
+            path.display(),
+            doc.thumbnails().len(),
+        );
+        let message = match without_thumbnails_msg {
+            Some(warn) => Some(format!("{warn}\n{dry_msg}")),
+            None => Some(dry_msg),
+        };
+        let fingerprint = doc.fingerprint().copied();
+        return Ok(PhotoAttempt::Processed {
+            message,
+            without_thumbnails,
+            fingerprint,
+        });
     }
     if settings.writeback.enabled {
         if let Err(error) = writeback::apply(path, &doc) {
@@ -801,10 +907,74 @@ fn process_photo_attempt(
         })?;
         output::write_atomic(&target.web, file_name, &thumbnail.bytes, redact_disabled)?;
     }
-    let json_name = names::json_file_name(&target.name)?;
     output::write_atomic(&target.web, &json_name, &json, false)?;
     let fingerprint = doc.fingerprint().copied();
-    Ok((without_thumbnails, fingerprint))
+    Ok(PhotoAttempt::Processed {
+        message: without_thumbnails_msg,
+        without_thumbnails,
+        fingerprint,
+    })
+}
+
+fn is_existing_up_to_date(path: &Path, target: &PhotoTarget, settings: &Settings) -> bool {
+    let Ok(json_name) = names::json_file_name(&target.name) else {
+        return false;
+    };
+    let json_path = target.web.join(&json_name);
+    let Ok(json_meta) = fs::symlink_metadata(&json_path) else {
+        return false;
+    };
+    if !json_meta.is_file() || json_meta.len() > MAX_OLD_JSON_BYTES {
+        return false;
+    }
+    let Ok(orig_mtime) = fs::metadata(path).and_then(|meta| meta.modified()) else {
+        return false;
+    };
+    let Ok(json_mtime) = json_meta.modified() else {
+        return false;
+    };
+    if json_mtime < orig_mtime {
+        return false;
+    }
+    let Ok(file) = File::open(&json_path) else {
+        return false;
+    };
+    let mut bytes = Vec::new();
+    if file
+        .take(MAX_OLD_JSON_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() as u64 > MAX_OLD_JSON_BYTES
+    {
+        return false;
+    }
+    let Ok(header) = serde_json::from_slice::<ExistingRecordHeader>(&bytes) else {
+        return false;
+    };
+    if header.schema_version != SCHEMA_VERSION {
+        return false;
+    }
+    let redaction_unavailable = header
+        .redaction
+        .as_ref()
+        .is_some_and(|r| r.status == "unavailable");
+    if !redaction_unavailable {
+        for &size in &settings.sizes {
+            let Ok(thumb_name) =
+                names::thumbnail_file_name(&target.name, size, settings.thumbnail_format)
+            else {
+                return false;
+            };
+            let thumb_path = target.web.join(thumb_name);
+            let Ok(thumb_meta) = fs::symlink_metadata(&thumb_path) else {
+                return false;
+            };
+            if !thumb_meta.is_file() {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn photo_target(path: &Path, settings: &Settings) -> Result<PhotoTarget, PhotoError> {

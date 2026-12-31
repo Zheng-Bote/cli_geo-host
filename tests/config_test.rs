@@ -702,3 +702,29 @@ fn corrupt_or_symlink_state_and_offline_mode() -> Result<()> {
     assert!(!offline_cache.exists());
     Ok(())
 }
+
+// avif-cache-cli-ux AC-2: [weather] validates daily_limit and delay_seconds (>= 0.2s)
+#[test]
+fn weather_limits_and_delay_validation() -> Result<()> {
+    let valid = config::parse_toml(
+        r#"
+[weather]
+enabled = true
+daily_limit = 500
+delay_seconds = 0.5
+"#,
+    )
+    .map_err(|err| anyhow!("unexpected error: {err}"))?;
+    assert!(valid.weather.enabled);
+    assert_eq!(valid.weather.daily_limit, 500);
+    assert_eq!(valid.weather.delay_ms, 500);
+
+    // Delay below 0.2s for Open-Meteo is rejected.
+    let too_fast = config::parse_toml("[weather]\nenabled = true\ndelay_seconds = 0.1\n");
+    assert!(too_fast.is_err());
+
+    // Daily limit above MAX_DAILY_LIMIT is rejected.
+    let too_many = config::parse_toml("[weather]\ndaily_limit = 999999\n");
+    assert!(too_many.is_err());
+    Ok(())
+}

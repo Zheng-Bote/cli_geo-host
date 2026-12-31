@@ -19,6 +19,12 @@ pub const DEFAULT_TIMEZONE_DAILY_LIMIT: u32 = 1000;
 /// Default minimum delay between timezone service requests in milliseconds (ADR 0012).
 pub const DEFAULT_TIMEZONE_DELAY_MS: u64 = 200;
 
+/// Default daily request limit for Open-Meteo historical weather (ADR 0009, ADR 0020).
+pub const DEFAULT_WEATHER_DAILY_LIMIT: u32 = 2000;
+
+/// Default and minimum delay between Open-Meteo requests in milliseconds (ADR 0009, ADR 0020).
+pub const DEFAULT_WEATHER_DELAY_MS: u64 = 200;
+
 /// Default decimal places used for online queries and cache keys (ADR 0012).
 pub const DEFAULT_QUERY_DECIMALS: u8 = 4;
 
@@ -149,10 +155,22 @@ impl Default for AiTaggingConfig {
     }
 }
 
-/// Settings for the `weather-enrich` stage (ADR 0009, ADR 0013).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// Settings for the `weather-enrich` stage (ADR 0009, ADR 0013, ADR 0020).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WeatherConfig {
     pub enabled: bool,
+    pub daily_limit: u32,
+    pub delay_ms: u64,
+}
+
+impl Default for WeatherConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            daily_limit: DEFAULT_WEATHER_DAILY_LIMIT,
+            delay_ms: DEFAULT_WEATHER_DELAY_MS,
+        }
+    }
 }
 
 /// Settings for the `privacy-redact` stage (ADR 0013).
@@ -401,6 +419,9 @@ pub struct Settings {
     pub description: DescriptionConfig,
     pub copyright: CopyrightConfig,
     pub copyright_cli: Option<String>,
+    pub dry_run: bool,
+    pub skip_existing: bool,
+    pub progress: bool,
 }
 
 impl Default for Settings {
@@ -427,6 +448,9 @@ impl Default for Settings {
             description: DescriptionConfig::default(),
             copyright: CopyrightConfig::default(),
             copyright_cli: None,
+            dry_run: false,
+            skip_existing: false,
+            progress: false,
         }
     }
 }
