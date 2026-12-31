@@ -13,11 +13,16 @@ Bilder vor dem Veröffentlichen ansehen.**
 
 ![Architecture](docs/diagrams/architecture.svg)
 
-## Bauen
+Eine vollständige Architekturdokumentation nach arc42 (Bausteine, alle 12 Stufen, Laufzeit- und Verteilungssicht, Sicherheitskonzepte und Übersicht aller ADRs) liegt in [`docs/arc42.md`](docs/arc42.md).
 
-Aus dem Quelltext mit `cargo build --release`. Nötig sind Rust ab der in `Cargo.toml`
-festgelegten `rust-version` (aktuell 1.95) und ein C-Compiler für `ring`. Es gibt kein
-Release und kein Paket auf crates.io.
+## Bauen und Releases
+
+Aus dem Quelltext mit `cargo build --release --locked`. Nötig sind Rust ab der in
+`Cargo.toml` festgelegten `rust-version` (aktuell 1.95) und ein C-Compiler für `ring`.
+Vorgefertigte Release-Archive für macOS (ARM64) und Linux (x86_64) samt `SHA256SUMS.txt`
+sowie CycloneDX-/SPDX-SBOMs werden über `.github/workflows/release.yml` und
+`.github/workflows/release-sbom.yml` bei Git-Tags (`v*`) erzeugt. Es gibt kein Paket auf
+crates.io.
 
 ## Verwenden
 
@@ -368,6 +373,7 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 
 ## Mehr
 
+- [Architekturdokumentation nach arc42 (`docs/arc42.md`)](docs/arc42.md)
 - [Beispielkonfiguration (`flagged_thumbs.toml.example`)](flagged_thumbs.toml.example)
 - [Verfassung (`constitution.md`)](constitution.md)
 - [PRD — Kern](docs/prd/core-pipeline.md) | [Tech Spec — Kern](docs/design/core-pipeline.md)
