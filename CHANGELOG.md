@@ -21,11 +21,18 @@
 - Konfiguriert Modellpfade (`[models]` mit optionalem Verzeichnis/Einzelpfaden und
   SHA-256-Prüfung, Fallback auf eingebettete Modelle), `[ai_tagging]` (`enabled`,
   `min_confidence`, `max_tags`) und `[weather]` (`enabled`) über `flagged_thumbs.toml`.
-- Schreibt auf ausdrücklichen Opt-in (`--write-original` oder `[writeback].enabled = true`)
-  Adressdaten (englisch und lokal), Zeitzone, Kontinent/Ländercode/Flagge,
-  Schlagwörter (Keywords) und generierte Bildbeschreibungen verlustfrei und atomar in
-  reinem Rust ins Original zurück (JPEG XMP+IPTC, PNG XMP, WebP XMP); ohne Opt-in
-  bleiben Originale bytegleich.
+- Schreibt auf ausdrücklichen Opt-in (`--write-original` oder `[writeback].enabled = true`,
+  optional mit `--write-overwrite`) Adressdaten (englisch und lokal inkl.
+  `Xmp.dc.AddressEnglish`/`Xmp.dc.AddressLocal`), Zeitzone, Kontinent/Ländercode/Flagge,
+  Schlagwörter (Keywords), Bildbeschreibungen (`Xmp.dc.description` + IPTC
+  `Caption-Abstract`), Copyright (`--copyright` / `[copyright].notice` nach EXIF
+  `0x8298`, IPTC `2:116`, XMP `dc:rights` & `plus:CopyrightOwner`) sowie Wetterdaten
+  (`Xmp.weather.*`) verlustfrei und atomar in reinem Rust ins Original zurück (JPEG,
+  PNG, WebP); XMP-Merging arbeitet streng namespace-genau; ohne Opt-in bleiben Originale
+  bytegleich.
+- Ergänzt `copyright` sowie `location.place.address_english` und `address_local` additiv
+  im JSON (`schema_version = 1`), liest XMP auch aus PNG und WebP und behebt die
+  Fehlerkennung von `rdf:Description` als `dc:description`.
 - Generiert auf ausdrücklichen Opt-in (`--describe` oder `[description].enabled = true`)
   fehlende Bildbeschreibungen über einen lokalen Vision-Language-Model-Server —
   standardmäßig **oMLX** unter macOS (`http://127.0.0.1:8000`) und **Ollama** sonst

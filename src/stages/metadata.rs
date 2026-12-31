@@ -2,7 +2,9 @@ use super::ports::{Stage, StageContext, StageError};
 use crate::model::cleanup::{
     holds_serial, name_is_dropped, sanitize_text, Cleanup, MIN_SERIAL_CHARS,
 };
-use crate::model::{DescriptionRecord, Document, RawTimeData, StageId, Status};
+use crate::model::{
+    CopyrightRecord, DescriptionRecord, Document, RawTimeData, Settings, StageId, Status,
+};
 use exif::{In, Reader as ExifReader, Tag, Value};
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesStart, Event};
@@ -19,6 +21,8 @@ const MAX_XMP_DEPTH: usize = 64;
 
 const XMP_HEADER: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const PHOTOSHOP_HEADER: &[u8] = b"Photoshop 3.0\0";
+const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+const PNG_XMP_KEYWORD: &[u8] = b"XML:com.adobe.xmp\0";
 
 #[derive(Debug, Clone)]
 enum RawValue {
@@ -43,6 +47,7 @@ struct Extracted {
     status: Status,
     camera_make: Option<String>,
     camera_model: Option<String>,
+    copyright: CopyrightRecord,
     description: Option<String>,
     raw_exif: BTreeMap<String, serde_json::Value>,
     raw_iptc: BTreeMap<String, serde_json::Value>,
@@ -73,9 +78,10 @@ impl Stage for Metadata {
     }
 
     fn run(&self, doc: &mut Document, _ctx: &StageContext) -> Result<(), StageError> {
-        let extracted = extract(doc.original_bytes(), doc.settings().gps_decimals);
+        let extracted = extract(doc.original_bytes(), doc.settings());
         doc.set_metadata_status(extracted.status);
         doc.set_camera(extracted.camera_make, extracted.camera_model);
+        doc.set_copyright(extracted.copyright);
         let description = match extracted.description {
             Some(text) => DescriptionRecord {
                 status: Status::Found,
@@ -102,15 +108,25 @@ impl Stage for Metadata {
     }
 }
 
-fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
+fn extract(bytes: &[u8], settings: &Settings) -> Extracted {
+    let gps_decimals = settings.gps_decimals;
     let jpeg = scan_jpeg(bytes);
     let mut warnings = jpeg.warnings;
+    let mut xmp_packets = jpeg.xmp_packets;
+    if xmp_packets.is_empty() {
+        if let Some(png_xmp) = scan_png_xmp(bytes) {
+            xmp_packets.push(png_xmp);
+        } else if let Some(webp_xmp) = scan_webp_xmp(bytes) {
+            xmp_packets.push(webp_xmp);
+        }
+    }
     let mut limit_hit = false;
     let mut times = RawTimeData::default();
 
     let mut exif_entries = Vec::new();
     let mut camera_make_raw = None;
     let mut camera_model_raw = None;
+    let mut exif_copyright_raw = None;
     let mut exif_description_raw = None;
     let mut coords = None;
     let mut altitude = None;
@@ -149,6 +165,7 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
             }
             camera_make_raw = exif_ascii_field(&exif_data, Tag::Make);
             camera_model_raw = exif_ascii_field(&exif_data, Tag::Model);
+            exif_copyright_raw = exif_ascii_field(&exif_data, Tag::Copyright);
             exif_description_raw = exif_ascii_field(&exif_data, Tag::ImageDescription);
             times.exif_date_time_original = exif_ascii_field(&exif_data, Tag::DateTimeOriginal);
             times.exif_offset_time_original = exif_ascii_field(&exif_data, Tag::OffsetTimeOriginal);
@@ -215,13 +232,13 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
         }
     }
 
-    let total_xmp: usize = jpeg.xmp_packets.iter().map(|packet| packet.len()).sum();
+    let total_xmp: usize = xmp_packets.iter().map(|packet| packet.len()).sum();
     let mut xmp_entries = Vec::new();
     if total_xmp > MAX_XMP_BYTES {
         push_warning(&mut warnings, "xmp_limit", "XMP data exceeds 4 MiB");
-    } else if !jpeg.xmp_packets.is_empty() {
+    } else if !xmp_packets.is_empty() {
         times.xmp_create_date = parse_xmp_packets(
-            &jpeg.xmp_packets,
+            &xmp_packets,
             &mut xmp_entries,
             &mut limit_hit,
             &mut warnings,
@@ -258,6 +275,20 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
         || times.exif_date_time.is_some()
         || times.xmp_create_date.is_some();
 
+    let iptc_copyright_raw = iptc_entries
+        .iter()
+        .find(|entry| entry.key == "CopyrightNotice")
+        .and_then(|entry| match &entry.value {
+            RawValue::Text(text) if !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        });
+    let xmp_copyright_raw = xmp_entries
+        .iter()
+        .find(|entry| is_xmp_copyright_key(&entry.key))
+        .and_then(|entry| match &entry.value {
+            RawValue::Text(text) if !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        });
     let iptc_description_raw = iptc_entries
         .iter()
         .find(|entry| entry.key == "Caption-Abstract")
@@ -305,6 +336,34 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
 
     let camera_make = camera_cleanup(camera_make_raw, &cleanup);
     let camera_model = camera_cleanup(camera_model_raw, &cleanup);
+    let metadata_copyright = camera_cleanup(exif_copyright_raw, &cleanup)
+        .or_else(|| camera_cleanup(iptc_copyright_raw, &cleanup))
+        .or_else(|| camera_cleanup(xmp_copyright_raw, &cleanup));
+    let cli_copyright = camera_cleanup(settings.copyright_cli.clone(), &cleanup);
+    let config_copyright = camera_cleanup(settings.copyright.notice.clone(), &cleanup);
+    let copyright = if let Some(text) = cli_copyright {
+        CopyrightRecord {
+            status: Status::Found,
+            text: Some(text),
+            source: Some("cli".to_owned()),
+        }
+    } else if let Some(text) =
+        config_copyright.filter(|_| settings.writeback.overwrite || metadata_copyright.is_none())
+    {
+        CopyrightRecord {
+            status: Status::Found,
+            text: Some(text),
+            source: Some("config".to_owned()),
+        }
+    } else if let Some(text) = metadata_copyright {
+        CopyrightRecord {
+            status: Status::Found,
+            text: Some(text),
+            source: Some("metadata".to_owned()),
+        }
+    } else {
+        CopyrightRecord::empty(Status::None)
+    };
     let description = camera_cleanup(exif_description_raw, &cleanup)
         .or_else(|| camera_cleanup(iptc_description_raw, &cleanup))
         .or_else(|| camera_cleanup(xmp_description_raw, &cleanup));
@@ -328,6 +387,7 @@ fn extract(bytes: &[u8], gps_decimals: u8) -> Extracted {
         status,
         camera_make,
         camera_model,
+        copyright,
         description,
         raw_exif,
         raw_iptc,
@@ -851,14 +911,96 @@ fn local_xmp_name(key: &str) -> &str {
     last.rsplit(':').next().unwrap_or(last)
 }
 
+fn scan_png_xmp(bytes: &[u8]) -> Option<&[u8]> {
+    if bytes.len() < 8 || &bytes[..8] != PNG_SIGNATURE {
+        return None;
+    }
+    let mut pos = 8usize;
+    while pos + 12 <= bytes.len() {
+        let len = usize::try_from(u32::from_be_bytes([
+            bytes[pos],
+            bytes[pos + 1],
+            bytes[pos + 2],
+            bytes[pos + 3],
+        ]))
+        .ok()?;
+        let kind = &bytes[pos + 4..pos + 8];
+        let data_start = pos + 8;
+        let data_end = data_start.checked_add(len)?;
+        let chunk_end = data_end.checked_add(4)?;
+        if chunk_end > bytes.len() {
+            return None;
+        }
+        if kind == b"iTXt" {
+            let payload = &bytes[data_start..data_end];
+            if let Some(rest) = payload.strip_prefix(PNG_XMP_KEYWORD) {
+                if rest.len() >= 4 && rest[0] == 0 {
+                    let after_flags = &rest[2..];
+                    if let Some(lang_nul) = after_flags.iter().position(|&b| b == 0) {
+                        let after_lang = &after_flags[lang_nul + 1..];
+                        if let Some(trans_nul) = after_lang.iter().position(|&b| b == 0) {
+                            return Some(&after_lang[trans_nul + 1..]);
+                        }
+                    }
+                }
+            }
+        }
+        pos = chunk_end;
+    }
+    None
+}
+
+fn scan_webp_xmp(bytes: &[u8]) -> Option<&[u8]> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    let mut pos = 12usize;
+    while pos + 8 <= bytes.len() {
+        let fourcc = &bytes[pos..pos + 4];
+        let len = usize::try_from(u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]))
+        .ok()?;
+        let data_start = pos + 8;
+        let data_end = data_start.checked_add(len)?;
+        if data_end > bytes.len() {
+            return None;
+        }
+        if fourcc == b"XMP " {
+            return Some(&bytes[data_start..data_end]);
+        }
+        pos = data_end.checked_add(len % 2)?;
+    }
+    None
+}
+
 fn is_xmp_description_key(key: &str) -> bool {
+    is_xmp_property_key(key, "dc", "description")
+}
+
+fn is_xmp_copyright_key(key: &str) -> bool {
+    is_xmp_property_key(key, "dc", "rights")
+        || is_xmp_property_key(key, "plus", "CopyrightOwnerName")
+}
+
+fn is_xmp_property_key(key: &str, expected_prefix: &str, expected_local: &str) -> bool {
     let last = key.rsplit('/').next().unwrap_or(key);
-    if last.starts_with('@') {
-        return false;
+    if let Some(attr) = last.strip_prefix('@') {
+        return matches_xmp_qname(attr, expected_prefix, expected_local);
     }
     key.split('/').any(|segment| {
-        !segment.starts_with('@') && local_xmp_name(segment).eq_ignore_ascii_case("description")
+        !segment.starts_with('@') && matches_xmp_qname(segment, expected_prefix, expected_local)
     })
+}
+
+fn matches_xmp_qname(qname: &str, expected_prefix: &str, expected_local: &str) -> bool {
+    match qname.split_once(':') {
+        Some((prefix, local)) => prefix == expected_prefix && local == expected_local,
+        None => false,
+    }
 }
 
 fn push_entry(entries: &mut Vec<RawEntry>, entry: RawEntry, truncated: &mut bool) {
@@ -971,7 +1113,7 @@ mod tests {
             jpeg.extend_from_slice(PHOTOSHOP_HEADER);
         }
         jpeg.extend_from_slice(&[0xFF, 0xD9]);
-        assert_eq!(extract(&jpeg, 2).warnings.len(), 1);
+        assert_eq!(extract(&jpeg, &Settings::default()).warnings.len(), 1);
 
         let mut entries = Vec::new();
         let mut truncated = false;

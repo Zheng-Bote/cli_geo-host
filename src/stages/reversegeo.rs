@@ -1,6 +1,6 @@
 use super::gazetteer::{self, Gazetteer};
 use super::ports::{PlaceError, QueryCoord, ServicePlace, Stage, StageContext, StageError};
-use crate::model::{Document, PlaceRecord, StageId, Status};
+use crate::model::{join_address_parts, Document, PlaceRecord, StageId, Status};
 
 const MAX_DISTANCE_KM: f64 = 25.0;
 const GEONAMES_SOURCE: &str = "geonames";
@@ -52,7 +52,23 @@ impl Stage for ReverseGeo {
         }
 
         let previous = doc.previous_place().cloned();
-        if let Some(place) = previous {
+        if let Some(mut place) = previous {
+            if place.status == Status::Found {
+                if place.address_english.is_none() {
+                    place.address_english = join_address_parts(&[
+                        place.city.as_deref(),
+                        place.region.as_deref(),
+                        place.country.as_deref(),
+                    ]);
+                }
+                if place.address_local.is_none() {
+                    place.address_local = join_address_parts(&[
+                        place.local_city.as_deref(),
+                        place.local_region.as_deref(),
+                        place.local_country.as_deref(),
+                    ]);
+                }
+            }
             doc.set_place(place);
             return Ok(());
         }
@@ -102,20 +118,35 @@ impl Stage for ReverseGeo {
 }
 
 fn record_from_gazetteer(place: gazetteer::Place<'_>) -> PlaceRecord {
+    let country = place.country_name().map(str::to_owned);
+    let region = place.region().map(str::to_owned);
+    let city = place.city().map(str::to_owned);
+    let local_country = place.local_country().map(str::to_owned);
+    let local_region = place.local_region().map(str::to_owned);
+    let local_city = place.local_city().map(str::to_owned);
+    let address_english =
+        join_address_parts(&[city.as_deref(), region.as_deref(), country.as_deref()]);
+    let address_local = join_address_parts(&[
+        local_city.as_deref(),
+        local_region.as_deref(),
+        local_country.as_deref(),
+    ]);
     PlaceRecord {
         status: Status::Found,
         source: Some(GEONAMES_SOURCE.to_owned()),
         attribution: Some(GEONAMES_ATTRIBUTION.to_owned()),
         license: Some(GEONAMES_LICENSE.to_owned()),
         country_code: place.country_code().map(str::to_owned),
-        country: place.country_name().map(str::to_owned),
-        region: place.region().map(str::to_owned),
-        city: place.city().map(str::to_owned),
+        country,
+        region,
+        city,
         county: place.county().map(str::to_owned),
-        local_country: place.local_country().map(str::to_owned),
-        local_region: place.local_region().map(str::to_owned),
-        local_city: place.local_city().map(str::to_owned),
+        local_country,
+        local_region,
+        local_city,
         local_language: place.local_language().map(str::to_owned),
+        address_english,
+        address_local,
     }
 }
 
@@ -125,20 +156,42 @@ fn non_empty(value: Option<String>) -> Option<String> {
 
 fn record_from_service(status: Status, place: Option<ServicePlace>) -> PlaceRecord {
     let place = place.unwrap_or_default();
+    let country = non_empty(place.country);
+    let region = non_empty(place.region);
+    let city = non_empty(place.city);
+    let local_country = non_empty(place.local_country);
+    let local_region = non_empty(place.local_region);
+    let local_city = non_empty(place.local_city);
+    let address_english = if status == Status::Found {
+        join_address_parts(&[city.as_deref(), region.as_deref(), country.as_deref()])
+    } else {
+        None
+    };
+    let address_local = if status == Status::Found {
+        join_address_parts(&[
+            local_city.as_deref(),
+            local_region.as_deref(),
+            local_country.as_deref(),
+        ])
+    } else {
+        None
+    };
     PlaceRecord {
         status,
         source: Some(OSM_SOURCE.to_owned()),
         attribution: Some(OSM_ATTRIBUTION.to_owned()),
         license: Some(OSM_LICENSE.to_owned()),
         country_code: non_empty(place.country_code),
-        country: non_empty(place.country),
-        region: non_empty(place.region),
-        city: non_empty(place.city),
+        country,
+        region,
+        city,
         county: non_empty(place.county),
-        local_country: non_empty(place.local_country),
-        local_region: non_empty(place.local_region),
-        local_city: non_empty(place.local_city),
+        local_country,
+        local_region,
+        local_city,
         local_language: non_empty(place.local_language),
+        address_english,
+        address_local,
     }
 }
 

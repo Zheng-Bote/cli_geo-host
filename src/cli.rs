@@ -1,4 +1,6 @@
-use crate::config::{self, validate_https_url, validate_public_nominatim_delay};
+use crate::config::{
+    self, validate_copyright, validate_https_url, validate_public_nominatim_delay,
+};
 use crate::model::{Settings, ThumbnailFormat};
 use clap::Parser;
 use std::path::PathBuf;
@@ -44,10 +46,18 @@ pub struct Cli {
     /// The free access is for non-commercial use only.
     #[arg(long)]
     pub weather: bool,
-    /// Opt-in: losslessly write resolved address, timezone, country flag and keywords back into
-    /// supported original files (JPEG XMP+IPTC, PNG XMP, WebP XMP).
+    /// Opt-in: losslessly write resolved metadata (address, timezone, country flag, keywords,
+    /// description, copyright, weather) back into supported original files (JPEG, PNG, WebP).
     #[arg(long)]
     pub write_original: bool,
+    /// Overwrite existing managed tags during original metadata writeback (overrides
+    /// `[writeback].overwrite = false`).
+    #[arg(long)]
+    pub write_overwrite: bool,
+    /// Copyright notice written to JSON and (with `--write-original` / `[writeback]`) to EXIF,
+    /// IPTC and XMP (overrides `[copyright].notice`).
+    #[arg(long, value_name = "TEXT")]
+    pub copyright: Option<String>,
     /// Opt-in: generate a photo description via local oMLX (macOS default) or Ollama when the
     /// photo metadata has no description.
     #[arg(long)]
@@ -98,6 +108,16 @@ impl Cli {
         if self.write_original {
             loaded.writeback.enabled = true;
         }
+        if self.write_overwrite {
+            loaded.writeback.overwrite = true;
+        }
+        let copyright_cli = match &self.copyright {
+            Some(text) => {
+                validate_copyright(text, "--copyright")?;
+                Some(text.trim().to_owned())
+            }
+            None => None,
+        };
         if self.describe {
             loaded.description.enabled = true;
         }
@@ -121,6 +141,8 @@ impl Cli {
             privacy_redact: loaded.privacy_redact,
             writeback: loaded.writeback,
             description: loaded.description,
+            copyright: loaded.copyright,
+            copyright_cli,
         })
     }
 }

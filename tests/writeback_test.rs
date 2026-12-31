@@ -11,7 +11,10 @@ use flagged_thumbs::model::{
 use flagged_thumbs::pipeline::writeback::{self, MetadataPatch, WritebackError};
 use flagged_thumbs::pipeline::{run_with, PhotoOutcome, Services, STAGE_ORDER};
 use flagged_thumbs::stages::metadata::Metadata;
-use flagged_thumbs::stages::ports::{Stage, StageContext, Tag, Tagger, VisionError};
+use flagged_thumbs::stages::ports::{
+    QueryCoord, Stage, StageContext, Tag, Tagger, UtcHour, VisionError, Weather, WeatherError,
+    WeatherService,
+};
 use std::fs;
 use tempfile::tempdir;
 
@@ -232,7 +235,7 @@ fn png_and_webp_write_xmp_losslessly() -> Result<()> {
         flag_unicode: Some("🇩🇪".to_owned()),
         timezone: Some("Europe/Berlin".to_owned()),
         keywords: vec!["a city".to_owned()],
-        description: None,
+        ..MetadataPatch::default()
     };
 
     // PNG roundtrip
@@ -332,6 +335,8 @@ fn category_toggles_and_unknown_timezone_skipped() -> Result<()> {
         country_flag: true,
         keywords: false,
         description: false,
+        copyright: false,
+        weather: false,
         overwrite: false,
     };
     // No --timezone and no EXIF offset => timeline.timezone is "unknown" => must NOT be written.
@@ -534,5 +539,441 @@ fn web_json_stays_sanitized_and_schema_v1() -> Result<()> {
     assert!(!raw_json.contains(&root.display().to_string()));
     assert_eq!(json["location"]["latitude"], 48.14);
     assert_eq!(json["location"]["longitude"], 11.58);
+    Ok(())
+}
+
+struct FixedWeather(Weather);
+
+impl WeatherService for FixedWeather {
+    fn at(&self, _at: QueryCoord, _hour: UtcHour) -> Result<Option<Weather>, WeatherError> {
+        Ok(Some(self.0.clone()))
+    }
+}
+
+// metadata-writeback-extensions AC-1: --copyright and [copyright].notice populate JSON copyright and sanitize sensitive values
+#[test]
+fn copyright_cli_and_config_populate_json_and_sanitize() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let photo = root.join("shot.jpg");
+    fs::write(&photo, munich_jpeg(None)?)?;
+    let cfg_path = root.join("flagged_thumbs.toml");
+    fs::write(&cfg_path, "[copyright]\nnotice = \"© 2026 Config Owner\"\n")?;
+
+    // Config-only copyright populates JSON with source = "config".
+    let cli_cfg = Cli::try_parse_from([
+        "flagged_thumbs",
+        "--offline",
+        "--no-redact",
+        "--config",
+        &path_arg(&cfg_path)?,
+        "--sizes",
+        "16",
+        "--format",
+        "jpeg",
+        &path_arg(&photo)?,
+    ])?;
+    let settings_cfg = cli_cfg.settings().map_err(|err| anyhow!("{err}"))?;
+    let services = Services {
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
+        timezone: None,
+        description: None,
+    };
+    run_with(root, &settings_cfg, &mut |_: &PhotoOutcome| {}, &services)?;
+    let json = read_json(&root.join("web/shot.jpg.json"))?;
+    assert_eq!(json["copyright"]["status"], "found");
+    assert_eq!(json["copyright"]["text"], "© 2026 Config Owner");
+    assert_eq!(json["copyright"]["source"], "config");
+
+    // Explicit CLI --copyright overrides [copyright].notice with source = "cli".
+    let cli_override = Cli::try_parse_from([
+        "flagged_thumbs",
+        "--offline",
+        "--no-redact",
+        "--config",
+        &path_arg(&cfg_path)?,
+        "--copyright",
+        "© 2026 CLI Owner",
+        "--sizes",
+        "16",
+        "--format",
+        "jpeg",
+        &path_arg(&photo)?,
+    ])?;
+    let settings_cli = cli_override.settings().map_err(|err| anyhow!("{err}"))?;
+    run_with(root, &settings_cli, &mut |_: &PhotoOutcome| {}, &services)?;
+    let json = read_json(&root.join("web/shot.jpg.json"))?;
+    assert_eq!(json["copyright"]["status"], "found");
+    assert_eq!(json["copyright"]["text"], "© 2026 CLI Owner");
+    assert_eq!(json["copyright"]["source"], "cli");
+
+    // Empty or control-character copyright is rejected by CLI validation.
+    let bad_cli =
+        Cli::try_parse_from(["flagged_thumbs", "--copyright", "   ", &path_arg(&photo)?])?;
+    assert!(bad_cli.settings_with_defaults(&[], None).is_err());
+
+    // Copyright leaking a camera serial number from the photo is sanitized out of JSON.
+    let leaked_cli = Cli::try_parse_from([
+        "flagged_thumbs",
+        "--offline",
+        "--no-redact",
+        "--copyright",
+        "Owner SN-99887766",
+        "--sizes",
+        "16",
+        "--format",
+        "jpeg",
+        &path_arg(&photo)?,
+    ])?;
+    let settings_leaked = leaked_cli
+        .settings_with_defaults(&[], None)
+        .map_err(|err| anyhow!("{err}"))?;
+    run_with(
+        root,
+        &settings_leaked,
+        &mut |_: &PhotoOutcome| {},
+        &services,
+    )?;
+    let json = read_json(&root.join("web/shot.jpg.json"))?;
+    assert_eq!(json["copyright"]["status"], "none");
+    assert!(!serde_json::to_string(&json)?.contains("SN-99887766"));
+    Ok(())
+}
+
+// metadata-writeback-extensions AC-2: copyright writes and overwrites EXIF (0x8298), IPTC (2:116) and XMP (dc:rights + plus:CopyrightOwner) losslessly
+#[test]
+fn copyright_writes_and_overwrites_exif_iptc_and_xmp() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let old_xmp = concat!(
+        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">"#,
+        r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">"#,
+        r#"<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:plus="http://ns.useplus.org/ldf/xmp/1.0/">"#,
+        r#"<dc:rights><rdf:Alt><rdf:li xml:lang="x-default">Old XMP Owner</rdf:li></rdf:Alt></dc:rights>"#,
+        r#"<plus:CopyrightOwner><rdf:Seq><rdf:li rdf:parseType="Resource"><plus:CopyrightOwnerName>Old PLUS Owner</plus:CopyrightOwnerName></rdf:li></rdf:Seq></plus:CopyrightOwner>"#,
+        r#"</rdf:Description></rdf:RDF></x:xmpmeta>"#
+    );
+    let base = fs::read(fixture_path("photos/apollo11.jpg"))?;
+    let orig = jpeg_with_metadata(
+        &base,
+        &TestMetadata {
+            make: Some("TestCam".to_owned()),
+            model: Some("M1".to_owned()),
+            gps: Some((48.137_43, 11.575_49)),
+            date_time_original: Some("2026:07:15 14:05:09".to_owned()),
+            iptc: vec![(2, 116, b"Old IPTC Owner".to_vec())],
+            xmp: Some(old_xmp.to_owned()),
+            ..TestMetadata::default()
+        },
+    )?;
+    let orig_sos = find_jpeg_sos(&orig).ok_or_else(|| anyhow!("missing SOS"))?;
+    let photo = root.join("copy.jpg");
+    fs::write(&photo, &orig)?;
+
+    let cli = Cli::try_parse_from([
+        "flagged_thumbs",
+        "--offline",
+        "--no-redact",
+        "--write-original",
+        "--write-overwrite",
+        "--copyright",
+        "© 2026 New Rights Holder",
+        "--sizes",
+        "16",
+        "--format",
+        "jpeg",
+        &path_arg(root)?,
+    ])?;
+    let settings = cli
+        .settings_with_defaults(&[], None)
+        .map_err(|err| anyhow!("{err}"))?;
+    let services = Services {
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
+        timezone: None,
+        description: None,
+    };
+    run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
+
+    let updated = fs::read(&photo)?;
+    let updated_sos = find_jpeg_sos(&updated).ok_or_else(|| anyhow!("missing updated SOS"))?;
+    assert_eq!(&updated[updated_sos..], &orig[orig_sos..]);
+
+    // Verify EXIF Copyright (0x8298) + preserved existing EXIF fields using kamadak-exif directly.
+    let exif_copyright_text = |bytes: &[u8]| -> Result<String> {
+        let mut cursor = std::io::Cursor::new(bytes);
+        let exif = exif::Reader::new().read_from_container(&mut cursor)?;
+        let field = exif
+            .get_field(exif::Tag::Copyright, exif::In::PRIMARY)
+            .ok_or_else(|| anyhow!("missing EXIF Copyright"))?;
+        match &field.value {
+            exif::Value::Ascii(vals) => {
+                let raw = vals
+                    .first()
+                    .ok_or_else(|| anyhow!("empty EXIF Copyright"))?;
+                Ok(String::from_utf8_lossy(raw)
+                    .trim_end_matches('\0')
+                    .to_owned())
+            }
+            other => Err(anyhow!("unexpected EXIF Copyright value: {other:?}")),
+        }
+    };
+    assert_eq!(exif_copyright_text(&updated)?, "© 2026 New Rights Holder");
+    let mut cursor = std::io::Cursor::new(&updated);
+    let exif = exif::Reader::new().read_from_container(&mut cursor)?;
+    assert!(exif.get_field(exif::Tag::Make, exif::In::PRIMARY).is_some());
+    assert!(exif
+        .get_field(exif::Tag::DateTimeOriginal, exif::In::PRIMARY)
+        .is_some());
+    assert!(exif
+        .get_field(exif::Tag::GPSLatitude, exif::In::PRIMARY)
+        .is_some());
+
+    // Run a read-only second pass to verify EXIF, IPTC and XMP were all updated cleanly.
+    let read_settings = Settings {
+        offline: true,
+        no_redact: true,
+        sizes: vec![16],
+        thumbnail_format: ThumbnailFormat::Jpeg,
+        ..Settings::default()
+    };
+    run_with(root, &read_settings, &mut |_: &PhotoOutcome| {}, &services)?;
+    let json = read_json(&root.join("web/copy.jpg.json"))?;
+    assert_eq!(json["copyright"]["status"], "found");
+    assert_eq!(json["copyright"]["text"], "© 2026 New Rights Holder");
+    assert_eq!(json["copyright"]["source"], "metadata");
+    assert_eq!(
+        json["metadata"]["raw"]["exif"]["Copyright"],
+        "© 2026 New Rights Holder"
+    );
+    assert_eq!(
+        json["metadata"]["raw"]["iptc"]["CopyrightNotice"],
+        "© 2026 New Rights Holder"
+    );
+    let xmp_str = serde_json::to_string(&json["metadata"]["raw"]["xmp"])?;
+    assert!(xmp_str.contains("© 2026 New Rights Holder"), "{xmp_str}");
+    assert!(!xmp_str.contains("Old XMP Owner"), "{xmp_str}");
+    assert!(!xmp_str.contains("Old PLUS Owner"), "{xmp_str}");
+
+    // Second overwrite on an already-present EXIF 0x8298 tag updates it cleanly in-place/append.
+    let patch2 = MetadataPatch {
+        copyright: Some("© 2027 Updated Longer Copyright Notice".to_owned()),
+        copyright_overwrite: true,
+        ..MetadataPatch::default()
+    };
+    let updated2 = writeback::inject_bytes(ImageFormat::Jpeg, &updated, 64, 64, &patch2, true)?;
+    assert_eq!(
+        exif_copyright_text(&updated2)?,
+        "© 2027 Updated Longer Copyright Notice"
+    );
+
+    // PNG and WebP also receive EXIF eXIf/EXIF + XMP copyright losslessly.
+    for (fixture, fmt) in [
+        ("formats/apollo11.png", ImageFormat::Png),
+        ("formats/apollo11.webp", ImageFormat::Webp),
+    ] {
+        let bytes = fs::read(fixture_path(fixture))?;
+        let before = image::load_from_memory(&bytes)?.to_rgb8();
+        let patched =
+            writeback::inject_bytes(fmt, &bytes, before.width(), before.height(), &patch2, true)?;
+        let after = image::load_from_memory(&patched)?.to_rgb8();
+        assert_eq!(before.as_raw(), after.as_raw());
+        assert_eq!(
+            exif_copyright_text(&patched)?,
+            "© 2027 Updated Longer Copyright Notice"
+        );
+    }
+    Ok(())
+}
+
+// metadata-writeback-extensions AC-3: address_english and address_local appear in JSON and match XMP writeback
+#[test]
+fn address_english_and_local_match_between_json_and_xmp() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let photo = root.join("munich.jpg");
+    fs::write(&photo, munich_jpeg(None)?)?;
+
+    let settings = Settings {
+        offline: true,
+        no_redact: true,
+        sizes: vec![16],
+        thumbnail_format: ThumbnailFormat::Jpeg,
+        writeback: WritebackConfig {
+            enabled: true,
+            ..WritebackConfig::default()
+        },
+        ..Settings::default()
+    };
+    let services = Services {
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
+        timezone: None,
+        description: None,
+    };
+    run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
+
+    let json = read_json(&root.join("web/munich.jpg.json"))?;
+    assert_eq!(
+        json["location"]["place"]["address_english"],
+        "Munich, Bavaria, Germany"
+    );
+    assert_eq!(
+        json["location"]["place"]["address_local"],
+        "München, Bayern, Deutschland"
+    );
+
+    let updated = String::from_utf8_lossy(&fs::read(&photo)?).into_owned();
+    assert!(updated.contains("<dc:AddressEnglish>Munich, Bavaria, Germany</dc:AddressEnglish>"));
+    assert!(updated.contains("<dc:AddressLocal>München, Bayern, Deutschland</dc:AddressLocal>"));
+    Ok(())
+}
+
+// metadata-writeback-extensions AC-4: namespace-aware XMP merging protects foreign namespaces and overwrite=true replaces non-English photoshop places
+#[test]
+fn namespace_aware_xmp_and_overwrite_fixes_non_english_places() -> Result<()> {
+    let foreign_and_german_xmp = concat!(
+        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">"#,
+        r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">"#,
+        r#"<rdf:Description rdf:about="" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" xmlns:Iptc4xmpCore="http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/">"#,
+        r#"<Iptc4xmpExt:City>FremdStadt</Iptc4xmpExt:City>"#,
+        r#"<Iptc4xmpCore:CountryCode>XX</Iptc4xmpCore:CountryCode>"#,
+        r#"</rdf:Description></rdf:RDF></x:xmpmeta>"#
+    );
+    let orig_foreign = munich_jpeg(Some(foreign_and_german_xmp))?;
+    let patch = MetadataPatch {
+        country_code: Some("DE".to_owned()),
+        country: Some("Germany".to_owned()),
+        state: Some("Bavaria".to_owned()),
+        city: Some("Munich".to_owned()),
+        country_local: Some("Deutschland".to_owned()),
+        state_local: Some("Bayern".to_owned()),
+        city_local: Some("München".to_owned()),
+        ..MetadataPatch::default()
+    };
+
+    // Even with overwrite = false, Iptc4xmpExt:City and Iptc4xmpCore:CountryCode must NOT block photoshop:City or dc:CountryCode.
+    let merged_no_overwrite =
+        writeback::inject_bytes(ImageFormat::Jpeg, &orig_foreign, 64, 64, &patch, false)?;
+    let text_no_over = String::from_utf8_lossy(&merged_no_overwrite);
+    assert!(text_no_over.contains("<photoshop:City>Munich</photoshop:City>"));
+    assert!(text_no_over.contains("<dc:CountryCode>DE</dc:CountryCode>"));
+    assert!(text_no_over.contains("<Iptc4xmpExt:City>FremdStadt</Iptc4xmpExt:City>"));
+    assert!(text_no_over.contains("<Iptc4xmpCore:CountryCode>XX</Iptc4xmpCore:CountryCode>"));
+
+    // Existing German photoshop:City/State/Country plus foreign Iptc4xmpExt:City: overwrite=true replaces only photoshop:*, keeping Iptc4xmpExt:City intact.
+    let german_ps_xmp = concat!(
+        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">"#,
+        r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">"#,
+        r#"<rdf:Description rdf:about="" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" photoshop:City="München" photoshop:State="Bayern" photoshop:Country="Deutschland">"#,
+        r#"<Iptc4xmpExt:City>FremdStadt</Iptc4xmpExt:City>"#,
+        r#"</rdf:Description></rdf:RDF></x:xmpmeta>"#
+    );
+    let orig_german = munich_jpeg(Some(german_ps_xmp))?;
+    let overwritten =
+        writeback::inject_bytes(ImageFormat::Jpeg, &orig_german, 64, 64, &patch, true)?;
+    let text_over = String::from_utf8_lossy(&overwritten);
+    assert!(text_over.contains("<photoshop:City>Munich</photoshop:City>"));
+    assert!(text_over.contains("<photoshop:State>Bavaria</photoshop:State>"));
+    assert!(text_over.contains("<photoshop:Country>Germany</photoshop:Country>"));
+    assert!(text_over.contains("<photoshop:CityLocal>München</photoshop:CityLocal>"));
+    assert!(text_over.contains("<photoshop:StateLocal>Bayern</photoshop:StateLocal>"));
+    assert!(text_over.contains("<photoshop:CountryLocal>Deutschland</photoshop:CountryLocal>"));
+    assert!(!text_over.contains(r#"photoshop:City="München""#));
+    assert!(!text_over.contains(r#"photoshop:Country="Deutschland""#));
+    assert!(text_over.contains("<Iptc4xmpExt:City>FremdStadt</Iptc4xmpExt:City>"));
+    Ok(())
+}
+
+// metadata-writeback-extensions AC-5: weather=true writes Xmp.weather.* into JPEG, PNG and WebP when writeback.weather is enabled
+#[test]
+fn weather_writeback_writes_xmp_when_enabled() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let photo = root.join("sunny.jpg");
+    fs::write(&photo, munich_jpeg(None)?)?;
+
+    let weather_service = FixedWeather(Weather {
+        temperature_c: Some(23.4),
+        wmo_code: Some(2),
+        humidity_percent: Some(62),
+        precipitation_mm: Some(0.0),
+        is_day: Some(true),
+    });
+    let settings = Settings {
+        offline: false,
+        no_redact: true,
+        weather: true,
+        timezone: Some("Europe/Berlin".to_owned()),
+        sizes: vec![16],
+        thumbnail_format: ThumbnailFormat::Jpeg,
+        writeback: WritebackConfig {
+            enabled: true,
+            weather: true,
+            ..WritebackConfig::default()
+        },
+        ..Settings::default()
+    };
+    let services = Services {
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: Some(&weather_service),
+        timezone: None,
+        description: None,
+    };
+    run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
+
+    let updated = String::from_utf8_lossy(&fs::read(&photo)?).into_owned();
+    assert!(updated.contains("xmlns:weather=\"https://flagged-thumbs.local/ns/weather/1.0/\""));
+    assert!(updated.contains("<weather:TemperatureC>23.4</weather:TemperatureC>"));
+    assert!(updated.contains("<weather:Condition>Partly cloudy</weather:Condition>"));
+    assert!(updated.contains("<weather:WmoCode>2</weather:WmoCode>"));
+    assert!(updated.contains("<weather:Emoji>⛅</weather:Emoji>"));
+    assert!(updated.contains("<weather:HumidityPercent>62</weather:HumidityPercent>"));
+    assert!(updated.contains("<weather:PrecipitationMm>0.0</weather:PrecipitationMm>"));
+    assert!(updated.contains("<weather:Source>open-meteo</weather:Source>"));
+    assert!(updated.contains("<weather:License>CC BY 4.0</weather:License>"));
+
+    // With writeback.weather = false, no weather:* tags are written.
+    let dir_off = tempdir()?;
+    let photo_off = dir_off.path().join("off.jpg");
+    fs::write(&photo_off, munich_jpeg(None)?)?;
+    let mut settings_off = settings.clone();
+    settings_off.writeback.weather = false;
+    run_with(
+        dir_off.path(),
+        &settings_off,
+        &mut |_: &PhotoOutcome| {},
+        &services,
+    )?;
+    let off_text = String::from_utf8_lossy(&fs::read(&photo_off)?).into_owned();
+    assert!(!off_text.contains("weather:TemperatureC"));
+    Ok(())
+}
+
+// metadata-writeback-extensions AC-8: schema_version remains 1, STAGE_ORDER unchanged, and flagged_thumbs.toml.example documents copyright & weather writeback
+#[test]
+fn extensions_keep_schema_v1_and_example_config() -> Result<()> {
+    assert_eq!(SCHEMA_VERSION, 1);
+    assert_eq!(STAGE_ORDER.len(), 12);
+    let example = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/flagged_thumbs.toml.example"
+    ))?;
+    assert!(example.contains("[copyright]"));
+    assert!(example.contains("copyright = true"));
+    assert!(example.contains("weather = true"));
+    let parsed = config::parse_toml(&example).map_err(|err| anyhow!("{err}"))?;
+    assert_eq!(parsed.copyright.notice, None);
+    assert!(parsed.writeback.copyright);
+    assert!(parsed.writeback.weather);
     Ok(())
 }

@@ -1,8 +1,8 @@
 use super::record::{
-    CountRecord, CountryRecord, DescriptionRecord, DuplicatesRecord, FileRecord, GeneratorRecord,
-    LocationRecord, MetadataRecord, PhotoRecord, PlaceRecord, RawMetadataRecord, RedactionRecord,
-    RedactionStatus, TagsRecord, TextRecord, ThumbnailItem, ThumbnailsRecord, TimelineRecord,
-    WeatherRecord, WeatherStatus, SCHEMA_VERSION,
+    CopyrightRecord, CountRecord, CountryRecord, DescriptionRecord, DuplicatesRecord, FileRecord,
+    GeneratorRecord, LocationRecord, MetadataRecord, PhotoRecord, PlaceRecord, RawMetadataRecord,
+    RedactionRecord, RedactionStatus, TagsRecord, TextRecord, ThumbnailItem, ThumbnailsRecord,
+    TimelineRecord, WeatherRecord, WeatherStatus, SCHEMA_VERSION,
 };
 use super::{Fingerprint, ImageFormat, Settings, StageId, Status, ThumbnailFormat, Warning};
 use image::GenericImageView;
@@ -239,6 +239,7 @@ pub struct Document {
     metadata_status: Status,
     camera_make: Option<String>,
     camera_model: Option<String>,
+    copyright: CopyrightRecord,
     description: DescriptionRecord,
     raw_exif: BTreeMap<String, serde_json::Value>,
     raw_iptc: BTreeMap<String, serde_json::Value>,
@@ -296,6 +297,7 @@ impl Document {
             metadata_status: Status::Undetermined,
             camera_make: None,
             camera_model: None,
+            copyright: CopyrightRecord::empty(Status::None),
             description: DescriptionRecord::empty(Status::None),
             raw_exif: BTreeMap::new(),
             raw_iptc: BTreeMap::new(),
@@ -391,6 +393,11 @@ impl Document {
     /// Camera model after privacy cleanup.
     pub fn camera_model(&self) -> Option<&str> {
         self.camera_model.as_deref()
+    }
+
+    /// Resolved copyright notice (from CLI, config or embedded metadata).
+    pub fn copyright(&self) -> &CopyrightRecord {
+        &self.copyright
     }
 
     /// Resolved or generated photo description.
@@ -581,6 +588,10 @@ impl Document {
         self.camera_model = model;
     }
 
+    pub(crate) fn set_copyright(&mut self, copyright: CopyrightRecord) {
+        self.copyright = copyright;
+    }
+
     pub(crate) fn set_description(&mut self, description: DescriptionRecord) {
         self.description = description;
     }
@@ -760,6 +771,7 @@ impl Document {
                     xmp: self.raw_xmp.clone(),
                 },
             },
+            copyright: Some(self.copyright.clone()),
             description: Some(self.description.clone()),
             location: LocationRecord {
                 status: self.location_status,
