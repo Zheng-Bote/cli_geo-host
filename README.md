@@ -70,7 +70,9 @@ web/IMG_1.jpg.128.avif   Thumbnail
 | `--timezone <Zone>` | keine | Zeitzone für Aufnahmezeiten ohne eigenen Versatz: IANA-Name, `UTC` oder Versatz wie `+02:00` |
 | `--tag-model <FILE>` | `clip-vit-b32-vision-fp16.onnx` neben dem Programm | Ort der Modelldatei für die Schlagwörter |
 | `--weather` | aus | fragt das Wetter zur Aufnahme bei Open-Meteo ab; nur für nicht kommerzielle Nutzung |
-| `--write-original` | aus | Opt-in: schreibt Adressdaten, Zeitzone, Flagge, Keywords und generierte Beschreibung verlustfrei ins Original (JPEG/PNG/WebP) |
+| `--write-original` | aus | Opt-in: schreibt Adressdaten, Zeitzone, Flagge, Keywords, Beschreibung, Copyright und Wetter verlustfrei ins Original (JPEG/PNG/WebP) |
+| `--write-overwrite` | aus | überschreibt bestehende Ziel-Tags beim Original-Writeback (überschreibt `[writeback].overwrite = false`) |
+| `--copyright <TEXT>` | leer | setzt den Copyright-Hinweis für JSON und Original-Writeback (EXIF, IPTC, XMP; überschreibt `[copyright].notice`) |
 | `--describe` | aus | Opt-in: generiert fehlende Bildbeschreibungen per lokalem VLM (oMLX unter macOS, sonst Ollama) |
 
 `--offline` hat Vorrang vor `--weather`, `[timezone]`, Nominatim und `--describe`.
@@ -96,7 +98,8 @@ das Programm in folgender Reihenfolge nach einer Konfigurationsdatei:
 | `[ai_tagging]` | CLIP-Schlagwörter (`enabled = true`, `min_confidence = 0.10`, `max_tags = 5`, Bereich `1..=20`) |
 | `[weather]` | Wetterabfrage über Open-Meteo (`enabled = false`, überschreibbar per `--weather`) |
 | `[privacy_redact]` | Schwärzung (`enabled = true`, `style = "blur" \| "pixelate" \| "blackout"`, `block_size = 16`, `blur_sigma = 24.0`, `redact_faces = true`, `redact_plates = true`) |
-| `[writeback]` | Opt-in-Writeback ins Original (`enabled = false`, `address`, `timezone`, `country_flag`, `keywords`, `description`, `overwrite = false`) |
+| `[copyright]` | Standard-Copyright-Hinweis (`notice = ""`, überschreibbar per `--copyright`) |
+| `[writeback]` | Opt-in-Writeback ins Original (`enabled = false`, `address`, `timezone`, `country_flag`, `keywords`, `description`, `copyright`, `weather`, `overwrite = false`) |
 | `[description]` | Opt-in-Bildbeschreibung per lokalem VLM (`enabled = false`, `backend = "auto" \| "omlx" \| "ollama"`, `url`, `model`, `api_key`, `max_dimension = 1280`, `timeout_seconds = 120`) |
 
 ### Umgebungsvariablen
@@ -222,19 +225,29 @@ Ohne ausdrücklichen Opt-in bleiben Originaldateien bytegleich unverändert. Mit
 ermittelte Metadaten verlustfrei (ohne Bild-Rekodierung) und atomar in reinem Rust ins
 Original zurück:
 
-- **Unterstützte Formate:** JPEG (APP1 XMP + APP13 IPTC), PNG (`iTXt` XMP) und WebP
-  (RIFF `XMP ` + `VP8X`). Andere Formate (TIFF, BMP, HEIC/HEIF, AVIF) bleiben
-  unverändert und erhalten eine nicht-fatale Warnung.
+- **Unterstützte Formate:** JPEG (APP1 EXIF `Copyright` + APP1 XMP + APP13 IPTC), PNG
+  (`eXIf` + `iTXt` XMP) und WebP (RIFF `EXIF` + `XMP ` + `VP8X`). Andere Formate
+  (TIFF, BMP, HEIC/HEIF, AVIF) bleiben unverändert und erhalten eine nicht-fatale Warnung.
 - **Schreibbare Kategorien (einzeln schaltbar unter `[writeback]`):**
   - `address`: Land, Region, Ort (englisch und lokal) sowie zusammengesetzte Adressen
+    (`Xmp.dc.AddressEnglish`, `Xmp.dc.AddressLocal`)
   - `timezone`: bekannte IANA-Zeitzone nach `Xmp.photoshop.Timezone`
   - `country_flag`: Kontinent, Ländercode und Flaggen-Emoji
   - `keywords`: Schlagwörter aus `ai-tagging` (`dc:subject` und bei JPEG IPTC `Keywords`)
-  - `description`: generierte Bildbeschreibung (`dc:description` und bei JPEG IPTC
-    `Caption-Abstract`), sodass ein Folgelauf sie direkt aus den Metadaten liest
-- **Schutz bestehender Tags:** Mit `overwrite = false` (Vorgabe) bleiben vorhandene
-  Tags erhalten und Keywords werden dedupliziert ergänzt; `overwrite = true` ersetzt
-  bestehende Ziel-Tags. Symlinks werden abgewiesen, Dateiberechtigungen bleiben erhalten.
+  - `description`: Bildbeschreibung (VLM oder EXIF/IPTC) nach `Xmp.dc.description` und
+    bei JPEG IPTC `Caption-Abstract`, sodass ein Folgelauf sie direkt aus den Metadaten liest
+  - `copyright`: Copyright-Hinweis nach EXIF `Copyright` (`0x8298`), JPEG IPTC
+    `CopyrightNotice` (`2:116`) sowie XMP `dc:rights` und `plus:CopyrightOwner`
+  - `weather`: ermittelte Wetterdaten (`--weather` / `[weather].enabled = true`) im
+    eigenen XMP-Namespace `Xmp.weather.*` (`Hour`, `TemperatureC`, `Condition`,
+    `WmoCode`, `Emoji`, `HumidityPercent`, `PrecipitationMm`, `Source`, `Attribution`,
+    `License`)
+- **Schutz bestehender Tags:** XMP-Merging arbeitet streng namespace-genau. Mit
+  `overwrite = false` (Vorgabe) bleiben vorhandene Tags erhalten und Keywords werden
+  dedupliziert ergänzt; `overwrite = true` (oder `--write-overwrite`) ersetzt bestehende
+  Ziel-Tags (z. B. nicht-englische `Xmp.photoshop.City/State/Country` und Copyright),
+  ohne fremde Namespaces anzutasten. Symlinks werden abgewiesen, Dateiberechtigungen
+  bleiben erhalten.
 
 ## Exit-Codes
 
@@ -256,10 +269,15 @@ zusätzlich aus IPTC und XMP.
 Alle JSON-Dateien nutzen Schemaversion `1` (`schema_version: 1`) und nennen neben den
 Metadaten auch:
 
+- `copyright`: bereinigter Copyright-Hinweis aus `--copyright` (`source: "cli"`),
+  `[copyright].notice` (`source: "config"`) oder EXIF/IPTC/XMP (`source: "metadata"`);
+  `copyright.status` ist `found` oder `none`.
 - `description`: vorhandene Bildbeschreibung aus EXIF/IPTC/XMP (`source: "metadata"`)
   oder – bei `--describe` bzw. `[description].enabled = true` – lokal per oMLX
   (`source: "omlx"`) bzw. Ollama (`source: "ollama"`) generierte Beschreibung mit
   Modellnamen; `description.status` ist `found`, `none` oder `undetermined`.
+- `location.place`: neben `country`/`region`/`city` und `local_*` nun auch die
+  zusammengesetzten Adressen `address_english` und `address_local`.
 - `text`: die im Bild mit ausreichender Sicherheit erkannten Texte, bereinigt wie die
   Metadaten; Texte, die als Kennzeichen gelten, fehlen.
 - `faces` und `plates`: nur die Anzahl der Gesichter und Kennzeichen, keine
@@ -348,6 +366,7 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 - [PRD — Verlustfreies Opt-in-Zurückschreiben von Metadaten ins Original](docs/prd/metadata-writeback.md) | [Tech Spec — Verlustfreies Opt-in-Zurückschreiben von Metadaten ins Original](docs/design/metadata-writeback.md)
 - [PRD — Generierung fehlender Bildbeschreibungen per oMLX und Ollama](docs/prd/photo-description.md) | [Tech Spec — Generierung fehlender Bildbeschreibungen per oMLX und Ollama](docs/design/photo-description.md)
 - [PRD — Sättigungsfreies CLIP-FP16-Modell](docs/prd/clip-fp16-model.md)
+- [PRD — Metadaten-Vervollständigung und Writeback-Korrekturen](docs/prd/metadata-writeback-extensions.md) | [Tech Spec — Metadaten-Vervollständigung und Writeback-Korrekturen](docs/design/metadata-writeback-extensions.md)
 - Architekturentscheidungen: [ADR 0001](docs/adr/0001-image-codecs.md),
   [ADR 0002](docs/adr/0002-offline-geodata.md),
   [ADR 0003](docs/adr/0003-geocoding-service.md),
@@ -363,5 +382,6 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
   [ADR 0013](docs/adr/0013-pipeline-stage-configuration.md),
   [ADR 0014](docs/adr/0014-original-metadata-writeback.md),
   [ADR 0015](docs/adr/0015-local-vlm-photo-description.md),
-  [ADR 0016](docs/adr/0016-clip-fp16-model.md)
+  [ADR 0016](docs/adr/0016-clip-fp16-model.md),
+  [ADR 0017](docs/adr/0017-metadata-writeback-extensions.md)
 - [AGENTS.md](AGENTS.md)

@@ -187,7 +187,13 @@ impl Default for PrivacyRedactConfig {
     }
 }
 
-/// Settings for optional lossless metadata writeback into original files (ADR 0014).
+/// Settings for copyright attribution in JSON and optional original writeback (ADR 0017).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CopyrightConfig {
+    pub notice: Option<String>,
+}
+
+/// Settings for optional lossless metadata writeback into original files (ADR 0014, ADR 0017).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WritebackConfig {
     pub enabled: bool,
@@ -196,6 +202,8 @@ pub struct WritebackConfig {
     pub country_flag: bool,
     pub keywords: bool,
     pub description: bool,
+    pub copyright: bool,
+    pub weather: bool,
     pub overwrite: bool,
 }
 
@@ -208,6 +216,8 @@ impl Default for WritebackConfig {
             country_flag: true,
             keywords: true,
             description: true,
+            copyright: true,
+            weather: true,
             overwrite: false,
         }
     }
@@ -389,6 +399,8 @@ pub struct Settings {
     pub privacy_redact: PrivacyRedactConfig,
     pub writeback: WritebackConfig,
     pub description: DescriptionConfig,
+    pub copyright: CopyrightConfig,
+    pub copyright_cli: Option<String>,
 }
 
 impl Default for Settings {
@@ -413,6 +425,8 @@ impl Default for Settings {
             privacy_redact: PrivacyRedactConfig::default(),
             writeback: WritebackConfig::default(),
             description: DescriptionConfig::default(),
+            copyright: CopyrightConfig::default(),
+            copyright_cli: None,
         }
     }
 }

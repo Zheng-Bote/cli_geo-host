@@ -792,3 +792,146 @@ fn schema_v1_stage_order_and_example_config() -> Result<()> {
     assert!(parsed.writeback.description);
     Ok(())
 }
+
+// metadata-writeback-extensions AC-6: existing non-description XMP under rdf:Description never blocks VLM or dc:description writeback
+#[test]
+fn existing_other_xmp_does_not_block_vlm_or_dc_description_writeback() -> Result<()> {
+    let dir = tempdir()?;
+    let other_xmp = concat!(
+        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">"#,
+        r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">"#,
+        r#"<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/">"#,
+        r#"<xmp:CreatorTool>Apple Photos</xmp:CreatorTool>"#,
+        r#"<dc:format>image/jpeg</dc:format>"#,
+        r#"<photoshop:Country>Germany</photoshop:Country>"#,
+        r#"</rdf:Description></rdf:RDF></x:xmpmeta>"#
+    );
+    let jpg = jpeg_with_metadata(
+        &sample_jpeg(120, 90)?,
+        &TestMetadata {
+            xmp: Some(other_xmp.to_owned()),
+            ..TestMetadata::default()
+        },
+    )?;
+    let photo = dir.path().join("with_xmp.jpg");
+    fs::write(&photo, jpg)?;
+
+    let (mock_desc, calls) = CountingDescriptionService::ok(
+        "Historischer Marktplatz bei Sonnenschein",
+        "omlx",
+        "Qwen3.5-9B-4bit",
+    );
+    let mut settings = base_settings();
+    settings.description.enabled = true;
+    settings.writeback.enabled = true;
+    settings.writeback.description = true;
+    let services = Services {
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
+        timezone: None,
+        description: Some(&mock_desc),
+    };
+
+    // Run 1: must NOT mistake xmp:CreatorTool / photoshop:Country under rdf:Description for dc:description.
+    let first = run_with(dir.path(), &settings, &mut |_: &PhotoOutcome| {}, &services)?;
+    assert_eq!(first.processed, 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let json1 = read_json(&dir.path().join("web/with_xmp.jpg.json"))?;
+    assert_eq!(json1["description"]["status"], "found");
+    assert_eq!(json1["description"]["source"], "omlx");
+    assert_eq!(
+        json1["description"]["text"],
+        "Historischer Marktplatz bei Sonnenschein"
+    );
+
+    let updated_raw = String::from_utf8_lossy(&fs::read(&photo)?).into_owned();
+    assert!(updated_raw.contains("<dc:description>"));
+    assert!(updated_raw.contains("Historischer Marktplatz bei Sonnenschein"));
+    assert!(updated_raw.contains("Apple Photos"));
+
+    // Run 2: now dc:description IS present, so VLM is skipped and metadata is read back cleanly.
+    let second = run_with(dir.path(), &settings, &mut |_: &PhotoOutcome| {}, &services)?;
+    assert_eq!(second.processed, 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let json2 = read_json(&dir.path().join("web/with_xmp.jpg.json"))?;
+    assert_eq!(json2["description"]["status"], "found");
+    assert_eq!(json2["description"]["source"], "metadata");
+    assert_eq!(
+        json2["description"]["text"],
+        "Historischer Marktplatz bei Sonnenschein"
+    );
+    Ok(())
+}
+
+// metadata-writeback-extensions AC-7: EXIF-only description syncs to XMP dc:description on writeback and PNG/WebP reread written XMP
+#[test]
+fn exif_description_syncs_to_xmp_and_png_webp_reread_xmp() -> Result<()> {
+    let dir = tempdir()?;
+    let exif_only = jpeg_with_metadata(
+        &sample_jpeg(100, 80)?,
+        &TestMetadata {
+            description: Some("Leuchtturm an der Nordsee".to_owned()),
+            ..TestMetadata::default()
+        },
+    )?;
+    let jpg_path = dir.path().join("lighthouse.jpg");
+    fs::write(&jpg_path, exif_only)?;
+
+    let mut settings = base_settings();
+    settings.offline = true;
+    settings.writeback.enabled = true;
+    settings.writeback.description = true;
+    let services = Services {
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
+        timezone: None,
+        description: None,
+    };
+    run_with(dir.path(), &settings, &mut |_: &PhotoOutcome| {}, &services)?;
+    let raw = String::from_utf8_lossy(&fs::read(&jpg_path)?).into_owned();
+    assert!(raw.contains("<dc:description>"));
+    assert!(raw.contains("Leuchtturm an der Nordsee"));
+
+    // PNG and WebP: generated description written to XMP is re-read by metadata on rerun, skipping VLM.
+    for (name, fixture) in [
+        ("sample.png", "formats/apollo11.png"),
+        ("sample.webp", "formats/apollo11.webp"),
+    ] {
+        let sub = tempdir()?;
+        let target = sub.path().join(name);
+        common::copy_fixture(fixture, &target)?;
+
+        let (mock_desc, calls) =
+            CountingDescriptionService::ok("Raketenstart am Morgen", "omlx", "Qwen3.5-9B-4bit");
+        let mut s = base_settings();
+        s.description.enabled = true;
+        s.writeback.enabled = true;
+        s.writeback.description = true;
+        let svc = Services {
+            text: &NO_TEXT,
+            faces: &NO_FACES,
+            tagger: &NO_TAGS,
+            weather: None,
+            timezone: None,
+            description: Some(&mock_desc),
+        };
+        run_with(sub.path(), &s, &mut |_: &PhotoOutcome| {}, &svc)?;
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "{name} run 1");
+
+        run_with(sub.path(), &s, &mut |_: &PhotoOutcome| {}, &svc)?;
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "{name} run 2 should reuse XMP"
+        );
+        let json = read_json(&sub.path().join(format!("web/{name}.json")))?;
+        assert_eq!(json["description"]["status"], "found");
+        assert_eq!(json["description"]["source"], "metadata");
+        assert_eq!(json["description"]["text"], "Raketenstart am Morgen");
+    }
+    Ok(())
+}

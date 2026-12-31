@@ -1,16 +1,17 @@
 //! TOML configuration file loader and validator (ADR 0011, ADR 0012).
 
 use crate::model::{
-    default_user_agent, AiTaggingConfig, CacheConfig, DescriptionBackend, DescriptionConfig,
-    ModelsConfig, NominatimConfig, PrivacyRedactConfig, RedactionStyle, TimezoneServiceConfig,
-    WeatherConfig, WritebackConfig, DEFAULT_AI_TAG_MAX_TAGS, DEFAULT_AI_TAG_MIN_CONFIDENCE_BP,
-    DEFAULT_DESCRIPTION_MAX_DIMENSION, DEFAULT_DESCRIPTION_TIMEOUT_SECS, DEFAULT_GEOCODER_URL,
-    DEFAULT_NOMINATIM_DAILY_LIMIT, DEFAULT_NOMINATIM_DELAY_MS, DEFAULT_QUERY_DECIMALS,
-    DEFAULT_REDACT_BLOCK_SIZE, DEFAULT_REDACT_BLUR_SIGMA_TENTHS, DEFAULT_TIMEZONE_DAILY_LIMIT,
-    DEFAULT_TIMEZONE_DELAY_MS, DEFAULT_TIMEZONE_URL, MAX_AI_TAG_COUNT, MAX_DAILY_LIMIT,
-    MAX_DELAY_MS, MAX_DESCRIPTION_MAX_DIMENSION, MAX_DESCRIPTION_TIMEOUT_SECS,
-    MAX_REDACT_BLOCK_SIZE, MAX_REDACT_BLUR_SIGMA_TENTHS, MIN_DESCRIPTION_MAX_DIMENSION,
-    MIN_DESCRIPTION_TIMEOUT_SECS, MIN_REDACT_BLOCK_SIZE, MIN_REDACT_BLUR_SIGMA_TENTHS,
+    default_user_agent, AiTaggingConfig, CacheConfig, CopyrightConfig, DescriptionBackend,
+    DescriptionConfig, ModelsConfig, NominatimConfig, PrivacyRedactConfig, RedactionStyle,
+    TimezoneServiceConfig, WeatherConfig, WritebackConfig, DEFAULT_AI_TAG_MAX_TAGS,
+    DEFAULT_AI_TAG_MIN_CONFIDENCE_BP, DEFAULT_DESCRIPTION_MAX_DIMENSION,
+    DEFAULT_DESCRIPTION_TIMEOUT_SECS, DEFAULT_GEOCODER_URL, DEFAULT_NOMINATIM_DAILY_LIMIT,
+    DEFAULT_NOMINATIM_DELAY_MS, DEFAULT_QUERY_DECIMALS, DEFAULT_REDACT_BLOCK_SIZE,
+    DEFAULT_REDACT_BLUR_SIGMA_TENTHS, DEFAULT_TIMEZONE_DAILY_LIMIT, DEFAULT_TIMEZONE_DELAY_MS,
+    DEFAULT_TIMEZONE_URL, MAX_AI_TAG_COUNT, MAX_DAILY_LIMIT, MAX_DELAY_MS,
+    MAX_DESCRIPTION_MAX_DIMENSION, MAX_DESCRIPTION_TIMEOUT_SECS, MAX_REDACT_BLOCK_SIZE,
+    MAX_REDACT_BLUR_SIGMA_TENTHS, MIN_DESCRIPTION_MAX_DIMENSION, MIN_DESCRIPTION_TIMEOUT_SECS,
+    MIN_REDACT_BLOCK_SIZE, MIN_REDACT_BLUR_SIGMA_TENTHS,
 };
 use serde::Deserialize;
 use std::env;
@@ -34,6 +35,7 @@ pub const PUBLIC_NOMINATIM_HOST: &str = "nominatim.openstreetmap.org";
 pub const GEONAMES_HOST: &str = "secure.geonames.org";
 
 const MAX_HEADER_VALUE_CHARS: usize = 200;
+const MAX_COPYRIGHT_CHARS: usize = 500;
 
 /// Validated configuration loaded from a TOML file (or defaults if no file exists).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -47,6 +49,7 @@ pub struct LoadedConfig {
     pub privacy_redact: PrivacyRedactConfig,
     pub writeback: WritebackConfig,
     pub description: DescriptionConfig,
+    pub copyright: CopyrightConfig,
     pub loaded_from: Option<PathBuf>,
 }
 
@@ -62,6 +65,7 @@ struct RawConfig {
     privacy_redact: Option<RawPrivacyRedact>,
     writeback: Option<RawWriteback>,
     description: Option<RawDescription>,
+    copyright: Option<RawCopyright>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,7 +141,15 @@ struct RawWriteback {
     country_flag: Option<bool>,
     keywords: Option<bool>,
     description: Option<bool>,
+    copyright: Option<bool>,
+    weather: Option<bool>,
     overwrite: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCopyright {
+    notice: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -207,6 +219,7 @@ pub fn parse_toml(text: &str) -> Result<LoadedConfig, String> {
     let privacy_redact = build_privacy_redact(raw.privacy_redact)?;
     let writeback = build_writeback(raw.writeback);
     let description = build_description(raw.description)?;
+    let copyright = build_copyright(raw.copyright)?;
 
     Ok(LoadedConfig {
         nominatim,
@@ -218,6 +231,7 @@ pub fn parse_toml(text: &str) -> Result<LoadedConfig, String> {
         privacy_redact,
         writeback,
         description,
+        copyright,
         loaded_from: None,
     })
 }
@@ -460,8 +474,46 @@ fn build_writeback(raw: Option<RawWriteback>) -> WritebackConfig {
         country_flag: raw.country_flag.unwrap_or(true),
         keywords: raw.keywords.unwrap_or(true),
         description: raw.description.unwrap_or(true),
+        copyright: raw.copyright.unwrap_or(true),
+        weather: raw.weather.unwrap_or(true),
         overwrite: raw.overwrite.unwrap_or(false),
     }
+}
+
+fn build_copyright(raw: Option<RawCopyright>) -> Result<CopyrightConfig, String> {
+    let Some(raw) = raw else {
+        return Ok(CopyrightConfig::default());
+    };
+    let notice = match raw.notice {
+        Some(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                validate_copyright(trimmed, "copyright.notice")?;
+                Some(trimmed.to_owned())
+            }
+        }
+        None => None,
+    };
+    Ok(CopyrightConfig { notice })
+}
+
+/// Validates a copyright notice string (non-empty when checked by CLI, no control characters, bounded length).
+pub fn validate_copyright(value: &str, label: &str) -> Result<(), String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(format!("{label} must not be empty"));
+    }
+    if trimmed.chars().count() > MAX_COPYRIGHT_CHARS {
+        return Err(format!(
+            "{label} must be at most {MAX_COPYRIGHT_CHARS} characters"
+        ));
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(format!("{label} must not contain control characters"));
+    }
+    Ok(())
 }
 
 fn build_description(raw: Option<RawDescription>) -> Result<DescriptionConfig, String> {

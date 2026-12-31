@@ -26,6 +26,8 @@ pub struct PhotoRecord {
     pub file: FileRecord,
     pub metadata: MetadataRecord,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copyright: Option<CopyrightRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<DescriptionRecord>,
     pub location: LocationRecord,
     pub country: CountryRecord,
@@ -54,6 +56,26 @@ pub struct FileRecord {
     pub size_bytes: u64,
     pub width: u32,
     pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyrightRecord {
+    pub status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+impl CopyrightRecord {
+    /// Empty copyright section with the given status.
+    pub fn empty(status: Status) -> Self {
+        Self {
+            status,
+            text: None,
+            source: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +160,10 @@ pub struct PlaceRecord {
     pub local_city: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address_english: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address_local: Option<String>,
 }
 
 impl PlaceRecord {
@@ -157,7 +183,25 @@ impl PlaceRecord {
             local_region: None,
             local_city: None,
             local_language: None,
+            address_english: None,
+            address_local: None,
         }
+    }
+}
+
+/// Joins non-empty trimmed address components with `", "`.
+pub fn join_address_parts(parts: &[Option<&str>]) -> Option<String> {
+    let mut non_empty = Vec::new();
+    for part in parts.iter().flatten() {
+        let trimmed = part.trim();
+        if !trimmed.is_empty() {
+            non_empty.push(trimmed);
+        }
+    }
+    if non_empty.is_empty() {
+        None
+    } else {
+        Some(non_empty.join(", "))
     }
 }
 

@@ -1,8 +1,8 @@
-# Beispielkonfiguration für flagged_thumbs (ADR 0011, ADR 0012, ADR 0013, ADR 0014, ADR 0015).
+# Beispielkonfiguration für flagged_thumbs (ADR 0011, ADR 0012, ADR 0013, ADR 0014, ADR 0015, ADR 0017).
 # Kopieren nach `flagged_thumbs.toml` oder per `--config <Datei>` übergeben.
 # Kommandozeilenoptionen (--geocoder-url, --gps-decimals, --timezone, --tag-model,
-# --weather, --no-redact, --write-original, --describe, --offline) überschreiben die
-# entsprechenden Einstellungen dieser Datei.
+# --weather, --no-redact, --write-original, --write-overwrite, --copyright, --describe,
+# --offline) überschreiben die entsprechenden Einstellungen dieser Datei.
 
 [nominatim]
 # Reverse-Geocoding-Endpunkt (nur https://, ohne Query/Fragment/Zugangsdaten).
@@ -79,9 +79,16 @@ blur_sigma = 24.0
 redact_faces = true
 redact_plates = true
 
+[copyright]
+# Optionaler Copyright-Hinweis für `web/*.json` und (bei aktivem `[writeback]`) für EXIF
+# `Copyright` (`0x8298`), JPEG IPTC `CopyrightNotice` (`2:116`) sowie XMP `dc:rights` /
+# `plus:CopyrightOwner` (überschreibbar per `--copyright`).
+notice = ""
+
 [writeback]
 # Optionales, verlustfreies Zurückschreiben ermittelter Metadaten ins Originalfoto (Opt-in, Standard: false).
-# Unterstützt JPEG (XMP + IPTC), PNG (XMP iTXt) und WebP (RIFF XMP); überschreibbar per `--write-original`.
+# Unterstützt JPEG (EXIF + XMP + IPTC), PNG (eXIf + XMP iTXt) und WebP (RIFF EXIF + XMP);
+# überschreibbar per `--write-original` und `--write-overwrite`.
 enabled = false
 # Adressdaten (englisch + lokal) schreiben.
 address = true
@@ -91,10 +98,14 @@ timezone = true
 country_flag = true
 # Schlagwörter (`ai-tagging`) als Keywords nach XMP `dc:subject` (und bei JPEG IPTC `Keywords`) schreiben.
 keywords = true
-# Generierte Bildbeschreibung (`[description]`) nach XMP `dc:description` (und bei JPEG IPTC `Caption-Abstract`) schreiben.
+# Bildbeschreibung (VLM oder EXIF/IPTC) nach XMP `dc:description` (und bei JPEG IPTC `Caption-Abstract`) schreiben.
 description = true
+# Copyright-Hinweis nach EXIF `Copyright`, JPEG IPTC `CopyrightNotice` und XMP `dc:rights` / `plus:CopyrightOwner` schreiben.
+copyright = true
+# Ermittelte Wetterdaten (`[weather].enabled = true` / `--weather`) nach XMP `weather:*` schreiben.
+weather = true
 # `false`: bestehende Tags im Original bleiben erhalten (Keywords werden dedupliziert ergänzt);
-# `true`: bestehende Ziel-Tags werden überschrieben.
+# `true`: bestehende Ziel-Tags (inkl. nicht-englischer `photoshop:City/State/Country` und Copyright) werden überschrieben.
 overwrite = false
 
 [description]
