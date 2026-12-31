@@ -81,6 +81,12 @@ struct CachedPlaceData {
     local_city: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     local_language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attribution: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    license: Option<String>,
 }
 
 impl From<&ServicePlace> for CachedPlaceData {
@@ -95,6 +101,9 @@ impl From<&ServicePlace> for CachedPlaceData {
             local_region: place.local_region.clone(),
             local_city: place.local_city.clone(),
             local_language: place.local_language.clone(),
+            source: place.source.clone(),
+            attribution: place.attribution.clone(),
+            license: place.license.clone(),
         }
     }
 }
@@ -111,6 +120,9 @@ impl From<CachedPlaceData> for ServicePlace {
             local_region: place.local_region,
             local_city: place.local_city,
             local_language: place.local_language,
+            source: place.source,
+            attribution: place.attribution,
+            license: place.license,
         }
     }
 }

@@ -299,6 +299,7 @@ fn nominatim_sends_user_agent_and_email_without_leaking() -> Result<()> {
         user: Some("secret-contact+geo@example.test".to_owned()),
         daily_limit: 50,
         delay_ms: 1000,
+        ..NominatimConfig::default()
     };
     let geocoder = Geocoder::with_config(cfg.clone(), fake_transport, clock, store);
     let coord = QueryCoord::rounded(-40.123_45, -30.543_21, 4)?;
@@ -591,6 +592,7 @@ fn persistent_cache_reuses_entries_without_sensitive_data() -> Result<()> {
         user: Some("private-user@example.test".to_owned()),
         daily_limit: 50,
         delay_ms: 0,
+        ..NominatimConfig::default()
     };
     let geocoder1 = Geocoder::with_config(
         cfg.clone(),

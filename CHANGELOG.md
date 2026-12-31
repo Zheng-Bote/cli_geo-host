@@ -39,6 +39,13 @@
   an `web/`, `cache.json` oder Originalen), `--skip-existing` (inkrementelles
   Überspringen aktueller Ausgaben) und `--progress` (kompakter `[done/total]`-Fortschritt
   auf `stderr`).
+- Unterstützt auf ausdrücklichen Opt-in (`[geocode_xyz].enabled = true`, API-Key bevorzugt
+  über `FLAGGED_THUMBS_GEOCODE_XYZ_KEY`) den HTTPS-Dienst `geocode.xyz` (`moreinfo=1`)
+  als Fallback oder Primär-Online-Dienst nach `places.bin` für Adresse (`UK` → `GB`) und
+  IANA-Zeitzone in einem Aufruf samt gemeinsamem Cache.
+- Befüllt bei Nominatim `local_*` / `address_local` für englischsprachige Länder ohne
+  Zusatzanfrage und lädt für nicht-englischsprachige Länder bei
+  `[nominatim].fetch_local_names = true` lokale Ortsnamen in der Primärsprache nach.
 - Generiert auf ausdrücklichen Opt-in (`--describe` oder `[description].enabled = true`)
   fehlende Bildbeschreibungen über einen lokalen Vision-Language-Model-Server —
   standardmäßig **oMLX** unter macOS (`http://127.0.0.1:8000`) und **Ollama** sonst

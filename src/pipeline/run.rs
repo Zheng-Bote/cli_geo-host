@@ -1,6 +1,7 @@
 use super::description::VlmDescriptionClient;
 use super::discover::{self, DiscoverError, InputMode};
 use super::duplicates;
+use super::geocode_xyz::{FallbackPlaceService, FallbackTimezoneService, GeocodeXyzClient};
 use super::geocoder::Geocoder;
 use super::http::{HttpTransport, SystemClock};
 use super::names::{self, NameError};
@@ -16,8 +17,8 @@ use super::weather::{
 use super::writeback;
 use crate::config;
 use crate::model::{
-    DescriptionRecord, Document, Fingerprint, ModelError, PlaceRecord, RecordError, Settings,
-    StageId, Status, WeatherRecord, DEFAULT_GEOCODER_URL, SCHEMA_VERSION, WEATHER_SOURCE,
+    DescriptionRecord, Document, Fingerprint, GeocodeXyzRole, ModelError, PlaceRecord, RecordError,
+    Settings, StageId, Status, WeatherRecord, DEFAULT_GEOCODER_URL, SCHEMA_VERSION, WEATHER_SOURCE,
 };
 use crate::stages::ai_tagging::AiTagging;
 use crate::stages::countryflag::CountryFlag;
@@ -474,6 +475,23 @@ where
             Arc::clone(&state_store),
         ))
     };
+    let geocode_xyz_client = if !settings.offline && settings.geocode_xyz.enabled {
+        let transport = HttpTransport::with_user_agent(&settings.nominatim.user_agent);
+        Some(GeocodeXyzClient::new(
+            settings.geocode_xyz.clone(),
+            transport,
+            Arc::clone(&state_store),
+        ))
+    } else {
+        None
+    };
+    let composite_places = match (geocoder.as_ref(), geocode_xyz_client.as_ref()) {
+        (Some(nom), Some(gxyz)) => Some(match settings.geocode_xyz.role {
+            GeocodeXyzRole::Fallback => FallbackPlaceService::new(nom, gxyz),
+            GeocodeXyzRole::Primary => FallbackPlaceService::new(gxyz, nom),
+        }),
+        _ => None,
+    };
     let timezone_client =
         if !settings.offline && settings.timezone_service.enabled && services.timezone.is_none() {
             let transport = HttpTransport::with_user_agent(&settings.nominatim.user_agent);
@@ -485,11 +503,24 @@ where
         } else {
             None
         };
+    let composite_timezone = match (timezone_client.as_ref(), geocode_xyz_client.as_ref()) {
+        (Some(tz), Some(gxyz)) => Some(match settings.geocode_xyz.role {
+            GeocodeXyzRole::Fallback => FallbackTimezoneService::new(tz, gxyz),
+            GeocodeXyzRole::Primary => FallbackTimezoneService::new(gxyz, tz),
+        }),
+        _ => None,
+    };
     let timezone: Option<&dyn TimezoneService> = if !settings.offline {
         services.timezone.or_else(|| {
-            timezone_client
-                .as_ref()
-                .map(|service| service as &dyn TimezoneService)
+            if let Some(composite) = composite_timezone.as_ref() {
+                Some(composite as &dyn TimezoneService)
+            } else if let Some(service) = timezone_client.as_ref() {
+                Some(service as &dyn TimezoneService)
+            } else {
+                geocode_xyz_client
+                    .as_ref()
+                    .map(|service| service as &dyn TimezoneService)
+            }
         })
     } else {
         None
@@ -543,9 +574,13 @@ where
     let (sender, receiver) = mpsc::channel();
 
     let outcomes = std::thread::scope(|scope| {
-        let places = geocoder
-            .as_ref()
-            .map(|service| service as &dyn PlaceService);
+        let places: Option<&dyn PlaceService> = if let Some(composite) = composite_places.as_ref() {
+            Some(composite as &dyn PlaceService)
+        } else {
+            geocoder
+                .as_ref()
+                .map(|service| service as &dyn PlaceService)
+        };
         for _ in 0..workers {
             let sender = sender.clone();
             let queue = &queue;
@@ -1046,7 +1081,10 @@ fn read_previous(web: &Path, name: &str, settings: &Settings) -> Option<Previous
     {
         return None;
     }
-    let place = if record.location.place.source.as_deref() == Some("openstreetmap") {
+    let place = if matches!(
+        record.location.place.source.as_deref(),
+        Some("openstreetmap" | "geocode_xyz")
+    ) {
         Some(record.location.place)
     } else {
         None

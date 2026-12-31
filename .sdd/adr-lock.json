@@ -20,6 +20,7 @@
     "docs/adr/0017-metadata-writeback-extensions.md": "5e4741a83ee78d0e92215bd8bfaf66ffdbf700c385cf174f22f1120fef698382",
     "docs/adr/0018-country-details-offline.md": "6972517c64de225e64a283a44422dbb04d46340cfd302989b276ed03a9df7df5",
     "docs/adr/0019-heif-xmp-writeback.md": "7582a889ecd13243ae08182a7a7fe057d26d5746f3bd96050b97b06e570f56ae",
-    "docs/adr/0020-avif-weather-cache-cli-ux.md": "4fa753cb16ed92bd2d85c667f5791c9ba157f58f9ccc49f6e87e34d09f700b0c"
+    "docs/adr/0020-avif-weather-cache-cli-ux.md": "4fa753cb16ed92bd2d85c667f5791c9ba157f58f9ccc49f6e87e34d09f700b0c",
+    "docs/adr/0021-geocode-xyz-and-local-places.md": "4f54ac04642c591d317d51f01cb223a7b0146be39f3ee3ac73be8452245ff3d7"
   }
 }

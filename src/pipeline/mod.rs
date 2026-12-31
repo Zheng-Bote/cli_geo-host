@@ -3,6 +3,7 @@
 pub mod description;
 pub mod discover;
 pub mod duplicates;
+pub mod geocode_xyz;
 pub mod geocoder;
 pub mod http;
 pub mod names;
