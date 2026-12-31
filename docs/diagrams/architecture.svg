@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 436" role="img" aria-labelledby="ft-arch-title ft-arch-desc">
   <title id="ft-arch-title">flagged_thumbs High-Level Architecture</title>
-  <desc id="ft-arch-desc">Overview of the flagged_thumbs Rust CLI pipeline: photo and TOML config inputs feed the 12-stage local pipeline using embedded rten vision models and offline geodata, writing atomic web JSON and thumbnails plus opt-in metadata writeback, with optional HTTPS geo/weather services and local VLM description servers.</desc>
+  <desc id="ft-arch-desc">Overview of the flagged_thumbs Rust CLI pipeline: photo and TOML config inputs feed the 12-stage local pipeline using embedded rten vision models and offline geodata, writing atomic web JSON and thumbnails plus opt-in EXIF/IPTC/XMP writeback (JPEG, PNG, WebP, HEIC, AVIF), with optional HTTPS geo/timezone/weather services and local VLM description servers.</desc>
   <defs>
     <pattern id="dot-grid" width="16" height="16" patternUnits="userSpaceOnUse">
       <circle cx="2" cy="2" r="0.7" fill="rgba(45,49,66,0.10)"/>
@@ -132,7 +132,7 @@
     <rect x="524" y="294" width="42" height="14" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.16)" stroke-width="0.8"/>
     <text x="545" y="303" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#5a6580">OPT-IN</text>
     <text x="524" y="322" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">Metadata Writeback</text>
-    <text x="524" y="336" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">XMP/IPTC JPEG PNG WebP</text>
+    <text x="524" y="336" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">EXIF/IPTC/XMP JPEG..AVIF</text>
 
     <!-- Node 8: HTTPS Geo & Weather -->
     <rect x="748" y="64" width="172" height="68" rx="6" fill="#f5f5f5"/>
@@ -140,7 +140,7 @@
     <rect x="760" y="74" width="38" height="14" rx="2" fill="#f5f5f5" stroke="#2e5aa8" stroke-width="0.8"/>
     <text x="779" y="83" text-anchor="middle" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="7" letter-spacing="0.08em" fill="#2e5aa8">HTTPS</text>
     <text x="760" y="104" font-family="'Geist', system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#2d3142">HTTPS Geo &amp; Weather</text>
-    <text x="760" y="120" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">Nominatim GeoNames Meteo</text>
+    <text x="760" y="120" font-family="'Geist Mono', ui-monospace, Menlo, monospace" font-size="9" fill="#4f5d75">OSM geocode.xyz TZ Meteo</text>
 
     <!-- Node 9: Local VLM Server -->
     <rect x="748" y="152" width="172" height="68" rx="6" fill="#f5f5f5"/>

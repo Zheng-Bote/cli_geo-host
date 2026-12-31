@@ -1,0 +1,130 @@
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme: 0
+    pad: 28
+  }
+}
+
+direction: down
+
+classes: {
+  boundary: {
+    style: {
+      fill: "#f8fafc"
+      stroke: "#64748b"
+      stroke-width: 1.5
+      stroke-dash: 5
+      border-radius: 8
+      font-color: "#0f172a"
+    }
+  }
+  untrusted: {
+    style: {
+      fill: "#fef2f2"
+      stroke: "#dc2626"
+      stroke-width: 1.5
+      border-radius: 6
+      font-color: "#7f1d1d"
+    }
+  }
+  guard: {
+    style: {
+      fill: "#fff7ed"
+      stroke: "#c2410c"
+      stroke-width: 2
+      border-radius: 6
+      font-color: "#0f172a"
+      bold: true
+    }
+  }
+  trusted_out: {
+    style: {
+      fill: "#f0fdf4"
+      stroke: "#15803d"
+      stroke-width: 1.5
+      border-radius: 6
+      font-color: "#14532d"
+    }
+  }
+  net: {
+    style: {
+      fill: "#eff6ff"
+      stroke: "#1d4ed8"
+      stroke-width: 1.5
+      border-radius: 6
+      font-color: "#1e3a8a"
+    }
+  }
+}
+
+title: "Security & Privacy Trust Boundaries" {
+  near: top-center
+  shape: text
+  style: {
+    font-size: 18
+    bold: true
+    font-color: "#0f172a"
+  }
+}
+
+untrusted_zone: "Untrusted Inputs" {
+  class: boundary
+  direction: right
+
+  photos: "Input Image Files\nMalicious Headers, Symlinks,\nEXIF / IPTC / XMP Payloads" {
+    class: untrusted
+  }
+  net_resp: "External HTTP Responses\nSize <= 1 MiB, Timeout 5s,\nStrict JSON / IANA Validation" {
+    class: untrusted
+  }
+  secrets: "Local Credentials (Env / TOML)\nNominatim email, GeoNames user,\ngeocode.xyz key, VLM Bearer token" {
+    class: untrusted
+  }
+}
+
+guards: "Enforcement Controls (Safe Rust)" {
+  class: boundary
+  direction: right
+  style.text-transform: none
+  label.near: top-left
+
+  limits: "Resource & Symlink Guard\n<= 512 MiB, <= 150 MP, <= 4 MiB XMP\ncatch_unwind per Photo\nReject Symlinks Everywhere" {
+    class: guard
+  }
+  sanitizer: "Privacy Sanitizer (cleanup.rs)\nDrops Paths, Serials, Plate Texts,\nRounds GPS to --gps-decimals" {
+    class: guard
+  }
+  redactor: "Mandatory Redaction Gate\nFaces + Licence Plates Redacted\nFailure -> Zero Thumbnails" {
+    class: guard
+  }
+  egress: "Egress Minimizer\nHTTPS Only (rustls + ring)\nLoopback HTTP only for VLM\nRounded Coords Only; --offline Kills All" {
+    class: guard
+  }
+}
+
+outputs: "Protected Outputs & Egress" {
+  class: boundary
+  direction: right
+
+  web: "Publishable web/ Folder\nSanitized JSON (v1)\nRedacted Metadata-Free Thumbs\nZero Secrets or Raw Coords" {
+    class: trusted_out
+  }
+  orig_cache: "Local-Only Targets\nAtomic Writeback (Opt-in)\ncache.json (Rounded Coords,\nZero Secrets)" {
+    class: trusted_out
+  }
+  external: "Approved ADR Services\nOSM, geocode.xyz, GeoNames,\nOpen-Meteo, Local VLM" {
+    class: net
+  }
+}
+
+untrusted_zone.photos -> guards.limits: "validates bounds & symlinks"
+guards.limits -> guards.sanitizer: "passes raw metadata"
+guards.limits -> guards.redactor: "passes upright pixels"
+untrusted_zone.net_resp -> guards.sanitizer: "sanitizes parsed values"
+untrusted_zone.secrets -> guards.egress: "injects auth headers/params only"
+
+guards.sanitizer -> outputs.web: "writes sanitized JSON"
+guards.redactor -> outputs.web: "writes redacted thumbnails"
+guards.limits -> outputs.orig_cache: "writes atomically (opt-in)"
+guards.egress -> outputs.external: "sends minimal payload"

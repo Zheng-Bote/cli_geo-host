@@ -1,0 +1,139 @@
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme: 0
+    pad: 28
+  }
+}
+
+direction: right
+
+classes: {
+  actor: {
+    shape: person
+    style: {
+      fill: "#f1f5f9"
+      stroke: "#334155"
+      stroke-width: 2
+      font-color: "#0f172a"
+    }
+  }
+  system: {
+    style: {
+      fill: "#fff7ed"
+      stroke: "#c2410c"
+      stroke-width: 2
+      border-radius: 8
+      font-color: "#0f172a"
+      bold: true
+    }
+  }
+  storage: {
+    shape: cylinder
+    style: {
+      fill: "#f8fafc"
+      stroke: "#475569"
+      stroke-width: 1.5
+      font-color: "#0f172a"
+    }
+  }
+  external: {
+    style: {
+      fill: "#eff6ff"
+      stroke: "#1d4ed8"
+      stroke-width: 1.5
+      border-radius: 6
+      font-color: "#1e3a8a"
+    }
+  }
+  optional_ext: {
+    style: {
+      fill: "#eff6ff"
+      stroke: "#2563eb"
+      stroke-width: 1.5
+      stroke-dash: 4
+      border-radius: 6
+      font-color: "#1e3a8a"
+    }
+  }
+}
+
+title: "System Context — flagged_thumbs" {
+  near: top-center
+  shape: text
+  style: {
+    font-size: 18
+    bold: true
+    font-color: "#0f172a"
+  }
+}
+
+user: "Photographer / CLI User" {
+  class: actor
+}
+
+app: "flagged_thumbs\nRust Single-Binary CLI\n12-Stage Local Pipeline" {
+  class: system
+}
+
+originals: "Original Photos\nJPEG, PNG, TIFF, BMP,\nWebP, HEIC, AVIF" {
+  class: storage
+}
+
+config: "Configuration & Models\nflagged_thumbs.toml\nCLIP FP16 ONNX (optional)" {
+  class: storage
+}
+
+web_out: "Publishable web/ Output\nweb/*.json (schema v1)\nRedacted AVIF/JPEG Thumbs" {
+  class: storage
+}
+
+state_cache: "Persistent Cache\ncache.json\nRounded coords & UTC quotas" {
+  class: storage
+}
+
+nominatim: "Nominatim (OSM)\nHTTPS Reverse Geocoding\nFallback after places.bin" {
+  class: external
+}
+
+geocode_xyz: "geocode.xyz (Opt-in)\nHTTPS Place + IANA TZ\nmoreinfo=1" {
+  class: optional_ext
+}
+
+geonames_tz: "GeoNames Timezone\nHTTPS IANA TZ Lookup\n(Opt-in)" {
+  class: optional_ext
+}
+
+open_meteo: "Open-Meteo Archive\nHTTPS Historical Weather\nNon-commercial Opt-in" {
+  class: optional_ext
+}
+
+vlm_server: "Local VLM Server\noMLX (macOS) / Ollama\nPhoto Description Opt-in" {
+  class: optional_ext
+}
+
+user -> app: "runs with flags & path"
+config -> app: "configures services & stages"
+originals -> app: "reads photos & metadata"
+app -> originals: "writes EXIF/IPTC/XMP (opt-in)" {
+  style.stroke-dash: 4
+}
+app -> web_out: "writes atomically"
+app -> state_cache: "reads & persists cache" {
+  style.stroke-dash: 4
+}
+app -> nominatim: "queries rounded coords (HTTPS)" {
+  style.stroke-dash: 4
+}
+app -> geocode_xyz: "falls back / resolves TZ (HTTPS)" {
+  style.stroke-dash: 4
+}
+app -> geonames_tz: "queries IANA TZ (HTTPS)" {
+  style.stroke-dash: 4
+}
+app -> open_meteo: "queries 2-dec coords + UTC day" {
+  style.stroke-dash: 4
+}
+app -> vlm_server: "sends resized JPEG without metadata" {
+  style.stroke-dash: 4
+}

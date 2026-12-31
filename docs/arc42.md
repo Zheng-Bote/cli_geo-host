@@ -53,16 +53,20 @@ Die verbindlichen Randbedingungen stammen aus [`constitution.md`](../constitutio
 
 ## Fachlicher Kontext {#_business_context}
 
-```mermaid
-flowchart LR
-    User["Nutzer / CLI"] -->|"Foto(s), Flags, TOML"| App["flagged_thumbs"]
-    App -->|"JSON + Thumbnails"| Web["web/ (veröffentlichbar)"]
-    App -.->|"Opt-in: EXIF/IPTC/XMP"| Orig["Originaldateien"]
-    App -.->|"Opt-in: Cache + Tageszähler"| Cache["cache.json"]
-    App -.->|"Gerundete GPS-Koordinaten"| Geo["Nominatim / geocode.xyz / GeoNames TZ"]
-    App -.->|"Gerundete GPS + UTC-Tag"| Weather["Open-Meteo (Opt-in)"]
-    App -.->|"Verkleinertes Bild ohne Metadaten"| Vlm["Lokales VLM: oMLX / Ollama (Opt-in)"]
-```
+![System Context (D2)](architecture/00-system-context.svg)
+
+- **Lokal-erster Kern:** `flagged_thumbs` liest Originale (JPEG, PNG, TIFF, BMP, WebP, HEIC/HEIF, AVIF) und optional `flagged_thumbs.toml` sowie das externe CLIP-FP16-Modell und schreibt atomar veröffentlichbare Ergebnisse nach `web/`.
+- **Optionale lokale Ziele:** Nur außerhalb von `--offline` und `--dry-run` wird `cache.json` ([ADR 0011](adr/0011-config-and-state-storage.md)) aktualisiert; Originale bleiben ohne `--write-original` bzw. `[writeback].enabled = true` ([ADR 0014](adr/0014-original-metadata-writeback.md)) bytegleich.
+- **Sparsame Online-Anbindung:** Nominatim ([ADR 0003](adr/0003-geocoding-service.md), [ADR 0012](adr/0012-geocoding-and-timezone-services.md)) greift nur außerhalb des 25-km-Radius von `places.bin`; `geocode.xyz` ([ADR 0021](adr/0021-geocode-xyz-and-local-places.md)), GeoNames Timezone ([ADR 0012](adr/0012-geocoding-and-timezone-services.md)), Open-Meteo ([ADR 0009](adr/0009-weather-service.md), [ADR 0020](adr/0020-avif-weather-cache-cli-ux.md)) und das lokale VLM ([ADR 0015](adr/0015-local-vlm-photo-description.md)) sind strikt Opt-in.
+- **Vollständige Abschaltbarkeit:** `--offline` unterbindet ausnahmslos jeden Netz- und Loopback-Zugriff sowie das Schreiben der Cache-Datei.
+
+### C4 System Context (Structurizr)
+
+Die C4-Kontextansicht ergänzt das D2-Diagramm um standardisierte C4-Elementtypen und Protokollbeziehungen auf Systemebene; die fachliche Systemgrenze ist deckungsgleich.
+
+![C4 System Context](architecture/structurizr/SystemContext.svg)
+
+![C4 System Context Key](architecture/structurizr/SystemContext-key.svg)
 
 | Kommunikationspartner | Richtung | Ausgetauschte Daten |
 | :--- | :--- | :--- |
@@ -92,13 +96,12 @@ flowchart LR
 
 ## Whitebox Gesamtsystem {#_whitebox_overall_system}
 
-```mermaid
-flowchart TB
-    CLI["Kommandozeile & Config (src/main.rs, cli.rs, config.rs)"] --> Pipe["Pipeline (src/pipeline/)"]
-    Pipe --> Stages["12 Stufen (src/stages/)"]
-    Pipe --> Model["Datenmodell (src/model/)"]
-    Stages --> Model
-```
+![Building Block View](architecture/01-building-blocks.svg)
+
+- **Strikte 4-Schichten-Abhängigkeit:** Abhängigkeiten verlaufen ausschließlich von `CLI & Config` → `Pipeline` → `12 Stufen` → `Datenmodell` (`src/model/` kennt keine andere Schicht, Verfassung _Architektur/Layering_ 2).
+- **Port-Traits (`src/stages/ports.rs`):** Stufen greifen auf Netz, Uhr und Modelle nur über abstrakte Traits (`PlaceService`, `TimezoneService`, `WeatherService`, `Tagger`, `TextReader`, `FaceFinder`, `DescriptionService`) zu und bleiben vollständig offline testbar.
+- **Eingebettete Offline-Assets:** `data/places.bin`, `data/countries.tsv`, YuNet, PP-OCRv5, CLIP-Begriffsvektoren und die `jiff`-Zeitzonendatenbank werden über `include_bytes!`/`include_str!` bzw. `tzdb-bundle-always` direkt im Binary ausgeliefert.
+- **Reproduzierbarer Datenimport:** Das separate Workspace-Crate `tools/geodata-import` erzeugt `data/places.bin` und `data/countries.tsv` deterministisch aus GeoNames- und Unicode-CLDR-Quellen ([ADR 0002](adr/0002-offline-geodata.md), [ADR 0018](adr/0018-country-details-offline.md)).
 
 | Schicht / Modul | Verantwortung |
 | :--- | :--- |
@@ -129,57 +132,24 @@ Die Reihenfolge der 12 Stufen ist im Code fest vorgegeben (`STAGE_ORDER`) und du
 
 # Laufzeitsicht {#section-runtime-view}
 
-```mermaid
-sequenceDiagram
-    actor User as Nutzer
-    participant CLI as main / cli / config
-    participant Run as pipeline::run
-    participant Stages as 12 Stufen
-    participant Cache as ServiceStateStore
-    participant FS as Dateisystem (web / Original)
+![Runtime Pipeline Flow](architecture/02-pipeline-flow.svg)
 
-    User->>CLI: flagged_thumbs [Optionen] <Pfad>
-    CLI->>Run: Settings + Input
-    Run->>FS: Discovery + Aufräumen verwaister Temp-Dateien (außer --dry-run)
-    Run->>Cache: cache.json laden (außer --offline)
-    loop Parallel pro Foto (Budget + ModelSlots)
-        Run->>Run: --skip-existing prüfen (JSON-mtime + Thumbnails)
-        Run->>Stages: STAGE_ORDER 1..12 durchlaufen
-        Stages-->>Cache: Cache-/Quota-Zugriff für Online-Dienste
-        alt Nicht --dry-run
-            opt --write-original
-                Run->>FS: Verlustfreies atomares Original-Writeback
-            end
-            Run->>FS: Thumbnails + web/<name>.json atomar schreiben
-        end
-    end
-    Run->>Cache: cache.json atomar speichern (außer --offline / --dry-run)
-    Run->>FS: Duplikat-Treffer in web/*.json patchen (außer --dry-run)
-    Run-->>CLI: RunReport
-    CLI-->>User: Fortschritt/Hinweise (stderr), Zusammenfassung (stdout), Exit-Code
-```
+- **Inkrementeller Einstieg & Budgets:** Vor dem Dekodieren prüft `pipeline::run` optional `--skip-existing` (`mtime` und Ziel-Thumbnails) und reserviert Datei- (`512 MiB`) sowie Pixel-Budgets (`150 MP`), sodass parallele Worker sich nie gegenseitig blockieren oder den RAM sprengen.
+- **Feste Stufenreihenfolge (`STAGE_ORDER`):** Jedes Foto durchläuft exakt die Stufen 1–12; `ocr-text`, `face-detection` und `ai-tagging` teilen sich maximal `4` parallele `ModelSlots`.
+- **Verbindliches Datenschutz-Gate:** `privacy-redact` läuft immer nach `ocr-text` und `face-detection` und vor `thumbnail`; schlägt die Erkennung fehl, entstehen keine Thumbnails (kein Rückfall auf das Original).
+- **Atomarer Commit & `--dry-run`:** Bei `--dry-run` endet der Ablauf nach Analyse und JSON-Serialisierungsprüfung ohne Schreibzugriffe; ansonsten erfolgen optionales verlustfreies Writeback, atomares Schreiben nach `web/`, Speichern von `cache.json` und der laufweite Duplikatabgleich.
 
 # Verteilungssicht {#section-deployment-view}
 
 ## Infrastruktur Ebene 1 {#_infrastructure_level_1}
 
-`flagged_thumbs` läuft lokal als einzelnes natives Binary auf macOS (Apple Silicon / Intel) und Linux (x86_64) ohne Hintergrunddienste oder Laufzeitumgebung.
+`flagged_thumbs` läuft lokal als einzelnes natives Binary auf macOS (Apple Silicon) und Linux (x86_64) ohne Hintergrunddienste, Datenbank oder Laufzeitumgebung.
 
-```mermaid
-flowchart LR
-    subgraph Workstation["Lokaler Rechner (macOS / Linux)"]
-        Bin["flagged_thumbs (Single Binary)"]
-        Clip["Optional: clip-vit-b32-vision-fp16.onnx"]
-        Toml["Optional: flagged_thumbs.toml"]
-        Disk[("Fotos, web/, cache.json")]
-        Vlm["Optional: oMLX / Ollama (Loopback)"]
-    end
-    Bin --> Disk
-    Bin -.-> Clip
-    Bin -.-> Toml
-    Bin -.-> Vlm
-    Bin -.->|"HTTPS (abschaltbar mit --offline)"| Cloud["Nominatim / geocode.xyz / GeoNames / Open-Meteo"]
-```
+![Deployment View](architecture/03-deployment.svg)
+
+- **Single Binary auf dem Arbeitsplatzrechner:** Sämtliche Bildcodecs, Offline-Geodaten (`places.bin`, `countries.tsv`, `jiff`-TZDB) und Erkennungsmodelle (YuNet, PP-OCRv5) sind im Binary gebündelt; nur das optionale CLIP-FP16-Modell (~176 MB, SHA-256-geprüft) liegt extern.
+- **Lokale vs. externe Dienste:** Ein optionaler VLM-Server (oMLX unter macOS, Ollama unter Linux) läuft typischerweise lokal auf Loopback; externe HTTPS-Dienste (`rustls` + `ring`) sind einzeln konfigurierbar und mit `--offline` global abschaltbar.
+- **Reproduzierbare CI- & Release-Strecke:** Pull Requests durchlaufen `rust.yml`, `sdd.yml` und `security.yml`; Git-Tags `v*` bauen über `release.yml` und `release-sbom.yml` signierte/prüfsummengesicherte Archive und SBOMs.
 
 ## Infrastruktur Ebene 2 — Build & Release {#_infrastructure_level_2}
 
@@ -188,10 +158,15 @@ flowchart LR
 
 # Querschnittliche Konzepte {#section-concepts}
 
+![Security & Privacy Trust Boundaries](architecture/04-security-boundaries.svg)
+
+- **Nicht vertrauenswürdige Eingaben & Ressourcen-Schutz:** Alle Bilddateien, Container-Boxen (JPEG, PNG, WebP, ISOBMFF) und HTTP-Antworten werden als feindlich behandelt (`unsafe_code = "forbid"`, keine `.unwrap()`/`.expect()`/`panic!`, `catch_unwind` pro Foto, strikte Größen-/Pixel-/Tiefenlimits und durchgängige Symlink-Abweisung).
 - **Datenschutz & Bereinigung (`src/model/cleanup.rs`):** Entfernt absolute Dateipfade, Kamera-/Objektiv-Seriennummern, erkannte Kennzeichentexte und übergenaue Koordinaten vor dem Schreiben nach `web/*.json`. Zugangsdaten/API-Keys werden niemals in JSON, Cache oder Warnungen übernommen.
 - **Speicher-, Pixel- & Datei-Limits:** Eingabedateien ≤ `512 MiB`, Pixel-Budget `150 MP`, XMP ≤ `4 MiB` / Tiefe `64`, Metadaten-Tags ≤ `2000`, HTTP-Antworten ≤ `1 MiB`, `cache.json` ≤ `16 MiB` / `50 000` Einträge je Tabelle.
 - **Fehlerbehandlung:** Nicht-fatale Probleme einzelner Stufen (z. B. fehlendes GPS, Netz-Timeout, ungültiges XMP) erzeugen strukturierte `Warning`-Einträge im JSON statt Abbruch; fehlerhafte Fotos räumen eigene Teilausgaben auf und lassen den Ordnerlauf weiterlaufen (`Exit-Code 1`).
 - **Metadaten-Writeback (`src/pipeline/writeback.rs`):** Namespace-genaues XMP-Merging (`(namespace_uri, local_name)`), optionales `overwrite`, append-only EXIF-Copyright-Updater (`0x8298`), IPTC-UTF-8-Envelope (`1:90`) für JPEG sowie bytegleicher Erhalt komprimierter Bilddaten in allen fünf unterstützten Formaten.
+
+Vollständiger Diagramm-Index und Render-Anleitung: [`docs/architecture/README.md`](architecture/README.md).
 
 # Architekturentscheidungen {#section-design-decisions}
 

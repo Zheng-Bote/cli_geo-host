@@ -13,7 +13,7 @@ Bilder vor dem Veröffentlichen ansehen.**
 
 ![Architecture](docs/diagrams/architecture.svg)
 
-Eine vollständige Architekturdokumentation nach arc42 (Bausteine, alle 12 Stufen, Laufzeit- und Verteilungssicht, Sicherheitskonzepte und Übersicht aller ADRs) liegt in [`docs/arc42.md`](docs/arc42.md).
+Eine vollständige Architekturdokumentation nach arc42 (Bausteine, alle 12 Stufen, Laufzeit-, Verteilungs- und Sicherheits-Sicht, Qualitätsanforderungen und Übersicht aller 21 ADRs) liegt in [`docs/arc42.md`](docs/arc42.md); die einzelnen codebasierten D2- (TALA) und Structurizr-C4-Diagramme sind in [`docs/architecture/README.md`](docs/architecture/README.md) indexiert.
 
 ## Bauen und Releases
 
@@ -42,8 +42,17 @@ flagged_thumbs --weather fotos/
 # Fehlende Bildbeschreibungen lokal per oMLX (macOS) oder Ollama erzeugen
 flagged_thumbs --describe fotos/
 
-# Ermittelte Metadaten (Adresse, Zeitzone, Flagge, Keywords, Beschreibung) verlustfrei ins Original schreiben
-flagged_thumbs --write-original fotos/
+# Ermittelte Metadaten (Adresse, Zeitzone, Flagge, Keywords, Beschreibung, Copyright, Wetter) verlustfrei ins Original schreiben
+flagged_thumbs --write-original --copyright "© 2026 Beispiel" fotos/
+
+# Bestehende Ziel-Tags beim Writeback gezielt überschreiben (z. B. nicht-englische photoshop:City/Country)
+flagged_thumbs --write-original --write-overwrite fotos/
+
+# Schreibfreier Trockenlauf mit Fortschrittsanzeige (ändert weder web/, cache.json noch Originale)
+flagged_thumbs --dry-run --progress --write-original fotos/
+
+# Inkrementeller Lauf: bereits aktuelle Fotos (web/<name>.json + Thumbnails) überspringen
+flagged_thumbs --skip-existing --progress --recursive fotos/
 
 # Thumbnails ohne Schwärzung: Gesichter und Kennzeichen bleiben sichtbar
 flagged_thumbs --no-redact fotos/
@@ -331,7 +340,15 @@ Metadaten auch:
   HTTPS an: mit gerundeten Koordinaten (Vorgabe: 4 Nachkommastellen per
   `[cache].query_decimals`, getrennt von `--gps-decimals` in `web/`), ohne Dateinamen
   oder andere Metadaten und gedrosselt nach `[nominatim].delay_seconds` (mindestens
-  1 Sekunde für `nominatim.openstreetmap.org`) sowie `[nominatim].daily_limit`.
+  1 Sekunde für `nominatim.openstreetmap.org`) sowie `[nominatim].daily_limit`. Mit
+  `[nominatim].fetch_local_names = true` werden für nicht-englischsprachige Länder
+  zusätzlich lokale Ortsnamen in der Primärsprache nachgeladen (englischsprachige Länder
+  werden ohne Zusatzanfrage befüllt).
+- Optional kann `[geocode_xyz].enabled = true` als HTTPS-Fallback oder Primär-Online-Dienst
+  (stets nach `places.bin`) zugeschaltet werden: ein `moreinfo=1`-Aufruf liefert Adresse
+  (`UK` → `GB`) und IANA-Zeitzone zusammen und cacht beides in `cache.json`; der API-Key
+  (`FLAGGED_THUMBS_GEOCODE_XYZ_KEY`) erscheint nie in `web/*.json`, `cache.json` oder
+  Warnungen.
 - Nur bei `[timezone].enabled = true` gehen gerundete Koordinaten über HTTPS an den
   konfigurierten Zeitzonendienst (Vorgabe: GeoNames `secure.geonames.org/timezoneJSON`);
   der Benutzername erscheint nie in `web/*.json` oder der Cache-Datei.
@@ -374,6 +391,7 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 ## Mehr
 
 - [Architekturdokumentation nach arc42 (`docs/arc42.md`)](docs/arc42.md)
+- [Architekturdiagramme — D2 (TALA) & Structurizr C4 (`docs/architecture/README.md`)](docs/architecture/README.md)
 - [Beispielkonfiguration (`flagged_thumbs.toml.example`)](flagged_thumbs.toml.example)
 - [Verfassung (`constitution.md`)](constitution.md)
 - [PRD — Kern](docs/prd/core-pipeline.md) | [Tech Spec — Kern](docs/design/core-pipeline.md)

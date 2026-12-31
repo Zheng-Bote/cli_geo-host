@@ -1,0 +1,166 @@
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme: 0
+    pad: 28
+  }
+}
+
+direction: right
+
+classes: {
+  group: {
+    style: {
+      fill: "#f8fafc"
+      stroke: "#94a3b8"
+      stroke-width: 1.5
+      border-radius: 8
+      font-color: "#0f172a"
+    }
+  }
+  stage: {
+    style: {
+      fill: "#ffffff"
+      stroke: "#334155"
+      stroke-width: 1.5
+      border-radius: 6
+      font-color: "#0f172a"
+    }
+  }
+  security: {
+    style: {
+      fill: "#fff7ed"
+      stroke: "#c2410c"
+      stroke-width: 2
+      border-radius: 6
+      font-color: "#0f172a"
+      bold: true
+    }
+  }
+  output: {
+    style: {
+      fill: "#f0fdf4"
+      stroke: "#15803d"
+      stroke-width: 1.5
+      border-radius: 6
+      font-color: "#14532d"
+    }
+  }
+  optin: {
+    style: {
+      fill: "#eff6ff"
+      stroke: "#2563eb"
+      stroke-width: 1.5
+      stroke-dash: 4
+      border-radius: 6
+      font-color: "#1e3a8a"
+    }
+  }
+}
+
+title: "Runtime Pipeline — Fixed 12-Stage Order (STAGE_ORDER)" {
+  near: top-center
+  shape: text
+  style: {
+    font-size: 18
+    bold: true
+    font-color: "#0f172a"
+  }
+}
+
+ingest: "1. Ingest & Preflight" {
+  class: group
+  direction: down
+
+  s0: "Discover & Check\n--skip-existing (mtime)\n512 MiB / 150 MP Budget" {
+    class: stage
+  }
+  s1: "01. metadata\nEXIF, IPTC, XMP\nCleanup & Copyright" {
+    class: stage
+  }
+  s2: "02. image-convert\nDecode, Orient,\nICC -> sRGB (moxcms)" {
+    class: stage
+  }
+
+  s0 -> s1: "loads bytes"
+  s1 -> s2: "decodes pixels"
+}
+
+enrich: "2. Geo, Insights & Time" {
+  class: group
+  direction: down
+
+  s3: "03. reversegeo\nplaces.bin (25 km)\n-> Nominatim / geocode.xyz" {
+    class: stage
+  }
+  s4: "04. countryflag\ncountries.tsv (CLDR+GeoNames)\nFlag, cca3, capital, langs" {
+    class: stage
+  }
+  s5: "05. ai-tagging (+ VLM)\nCLIP FP16 Keywords\n+ opt-in VLM description" {
+    class: stage
+  }
+  s6: "06. duplicate\nSHA-256 & Perceptual Hash" {
+    class: stage
+  }
+  s7: "07. timeline\nEXIF/XMP -> --timezone\n-> GeoNames / geocode.xyz" {
+    class: stage
+  }
+  s8: "08. weather-enrich\nOpen-Meteo Archive\n(Persistent Cache)" {
+    class: stage
+  }
+
+  s3 -> s4: "maps country"
+  s4 -> s5: "tags & describes"
+  s5 -> s6: "fingerprints"
+  s6 -> s7: "resolves UTC"
+  s7 -> s8: "enriches weather"
+}
+
+privacy: "3. Detection & Privacy" {
+  class: group
+  direction: down
+
+  s9: "09. ocr-text\nPP-OCRv5 (ModelSlot)\nDrops Plate Text" {
+    class: stage
+  }
+  s10: "10. face-detection\nYuNet (ModelSlot)\nStores Count Only" {
+    class: stage
+  }
+  s11: "11. privacy-redact\nBlur / Pixelate / Blackout\nNo Fallback on Error" {
+    class: security
+  }
+  s12: "12. thumbnail\nAVIF (ravif) / JPEG\nMetadata-Free" {
+    class: stage
+  }
+
+  s9 -> s10: "detects faces"
+  s10 -> s11: "redacts regions"
+  s11 -> s12: "encodes display image"
+}
+
+commit: "4. Atomic Commit" {
+  class: group
+  direction: down
+
+  wb: "Original Writeback\nJPEG, PNG, WebP, HEIC, AVIF\nLossless + Atomic (Opt-in)" {
+    class: optin
+  }
+  out: "web/ Atomic Output\nweb/<name>.json (v1)\nweb/<name>.<px>.<fmt>" {
+    class: output
+  }
+  post: "Run Finalization\nSave cache.json\nPatch Duplicate Matches" {
+    class: output
+  }
+
+  wb -> out: "records warnings" {
+    style.stroke-dash: 4
+  }
+  out -> post: "aggregates run"
+}
+
+ingest.s2 -> enrich.s3: "passes upright image"
+enrich.s8 -> privacy.s9: "runs local vision"
+privacy.s12 -> commit.wb: "if --write-original" {
+  style.stroke-dash: 4
+}
+privacy.s12 -> commit.out: "writes outputs"
