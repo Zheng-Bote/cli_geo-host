@@ -4,3 +4,7 @@
 # Lokale Betreiber- und Agentenkonfiguration
 /policy.toml
 /.claude/settings.local.json
+
+# Persönliche Laufzeitkonfiguration (kann E-Mail, Benutzernamen oder API-Keys enthalten)
+/flagged_thumbs.toml
+/data/flagged_thumbs.toml

@@ -1,6 +1,6 @@
 # chore: Rust-Prüfungen in der CI
 
-Closes #<Nummer des Issues>
+Closes #3
 
 ## Inhalt
 
