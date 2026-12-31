@@ -47,7 +47,8 @@ pub struct Cli {
     #[arg(long)]
     pub weather: bool,
     /// Opt-in: losslessly write resolved metadata (address, timezone, country flag, keywords,
-    /// description, copyright, weather) back into supported original files (JPEG, PNG, WebP).
+    /// description, copyright, weather) back into supported original files (JPEG, PNG, WebP,
+    /// HEIC/HEIF, AVIF).
     #[arg(long)]
     pub write_original: bool,
     /// Overwrite existing managed tags during original metadata writeback (overrides
@@ -62,6 +63,15 @@ pub struct Cli {
     /// photo metadata has no description.
     #[arg(long)]
     pub describe: bool,
+    /// Analyze photos without writing anything to `web/`, the cache state file or originals.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Skip photos whose `web/<name>.json` and requested thumbnails are already up to date.
+    #[arg(long)]
+    pub skip_existing: bool,
+    /// Print compact `[done/total]` progress lines to stderr while processing.
+    #[arg(long)]
+    pub progress: bool,
 }
 
 impl Cli {
@@ -143,6 +153,9 @@ impl Cli {
             description: loaded.description,
             copyright: loaded.copyright,
             copyright_cli,
+            dry_run: self.dry_run,
+            skip_existing: self.skip_existing,
+            progress: self.progress,
         })
     }
 }

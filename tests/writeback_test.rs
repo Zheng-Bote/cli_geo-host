@@ -1342,3 +1342,153 @@ fn heic_malformed_and_symlink_warn_without_failing() -> Result<()> {
     }
     Ok(())
 }
+
+// avif-cache-cli-ux AC-1: AVIF lossless writeback injects XMP and EXIF Copyright with identical decoded AV1 pixels and reads back via Metadata
+#[test]
+fn avif_writes_xmp_and_exif_copyright_losslessly_and_reads_back() -> Result<()> {
+    let ctx = StageContext {
+        settings: &Settings::default(),
+        places: None,
+        timezone: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
+    };
+
+    for fixture in [
+        "formats/apollo11.avif",
+        "formats/apollo11-10bit.avif",
+        "formats/apollo11-rot90.avif",
+    ] {
+        let orig = fs::read(fixture_path(fixture))?;
+        let decode_opts = oxideav_avif::DecodeOptions::default().with_threads(Some(1));
+        let before = oxideav_avif::decode_with(&orig, &decode_opts)
+            .map_err(|e| anyhow!("decode AVIF before {fixture}: {e}"))?;
+        let before_rgba = before
+            .try_to_rgba8()
+            .map_err(|e| anyhow!("rgba before {fixture}: {e}"))?;
+
+        let patch = MetadataPatch {
+            country_code: Some("DE".to_owned()),
+            country: Some("Germany".to_owned()),
+            state: Some("Bavaria".to_owned()),
+            city: Some("Munich".to_owned()),
+            country_local: Some("Deutschland".to_owned()),
+            state_local: Some("Bayern".to_owned()),
+            city_local: Some("München".to_owned()),
+            address_english: Some("Munich, Bavaria, Germany".to_owned()),
+            address_local: Some("München, Bayern, Deutschland".to_owned()),
+            continent: Some("Europe".to_owned()),
+            cca3: Some("DEU".to_owned()),
+            capital: Some("Berlin".to_owned()),
+            flag_unicode: Some("🇩🇪".to_owned()),
+            timezone: Some("Europe/Berlin".to_owned()),
+            keywords: vec!["a city".to_owned(), "a rocket".to_owned()],
+            description: Some("AVIF Testbeschreibung".to_owned()),
+            copyright: Some("© 2026 AVIF Owner".to_owned()),
+            copyright_overwrite: true,
+            weather_hour: Some("2026-07-15T12:00:00Z".to_owned()),
+            weather_temperature_c: Some("21.0".to_owned()),
+            weather_condition: Some("Clear sky".to_owned()),
+            ..MetadataPatch::default()
+        };
+
+        let updated = writeback::inject_bytes(
+            ImageFormat::Avif,
+            &orig,
+            before.width(),
+            before.height(),
+            &patch,
+            true,
+        )?;
+        assert_ne!(updated, orig);
+
+        // Decoded AV1 pixels remain bit-identical.
+        let after = oxideav_avif::decode_with(&updated, &decode_opts)
+            .map_err(|e| anyhow!("decode AVIF after {fixture}: {e}"))?;
+        let after_rgba = after
+            .try_to_rgba8()
+            .map_err(|e| anyhow!("rgba after {fixture}: {e}"))?;
+        assert_eq!(before.width(), after.width());
+        assert_eq!(before.height(), after.height());
+        assert_eq!(before_rgba, after_rgba);
+
+        // Metadata stage reads back XMP description and copyright on follow-up run.
+        let mut after_doc = flagged_thumbs::model::Document::new(
+            "apollo11.avif".to_owned(),
+            updated.clone(),
+            None,
+            Settings::default(),
+        );
+        Metadata.run(&mut after_doc, &ctx)?;
+        assert_eq!(
+            after_doc.description().text.as_deref(),
+            Some("AVIF Testbeschreibung")
+        );
+        assert_eq!(after_doc.description().source.as_deref(), Some("metadata"));
+        assert_eq!(
+            after_doc.copyright().text.as_deref(),
+            Some("© 2026 AVIF Owner")
+        );
+
+        // EXIF Copyright (0x8298) readable via kamadak-exif.
+        let mut cur = std::io::Cursor::new(&updated);
+        let exif = exif::Reader::new().read_from_container(&mut cur)?;
+        let copyright_field = exif
+            .get_field(exif::Tag::Copyright, exif::In::PRIMARY)
+            .ok_or_else(|| anyhow!("missing EXIF Copyright in {fixture}"))?;
+        match &copyright_field.value {
+            exif::Value::Ascii(vals) => {
+                let raw = vals
+                    .first()
+                    .ok_or_else(|| anyhow!("empty EXIF Copyright"))?;
+                assert_eq!(
+                    String::from_utf8_lossy(raw).trim_end_matches('\0'),
+                    "© 2026 AVIF Owner"
+                );
+            }
+            other => return Err(anyhow!("unexpected EXIF Copyright value: {other:?}")),
+        }
+
+        // overwrite = false preserves existing XMP values, overwrite = true updates them.
+        let second_patch = MetadataPatch {
+            city: Some("Berlin".to_owned()),
+            keywords: vec!["a tree".to_owned()],
+            ..MetadataPatch::default()
+        };
+        let preserved = writeback::inject_bytes(
+            ImageFormat::Avif,
+            &updated,
+            before.width(),
+            before.height(),
+            &second_patch,
+            false,
+        )?;
+        let preserved_text = String::from_utf8_lossy(&preserved);
+        assert!(preserved_text.contains("<photoshop:City>Munich</photoshop:City>"));
+        assert!(preserved_text.contains("<rdf:li>a tree</rdf:li>"));
+        assert!(preserved_text.contains("<rdf:li>a city</rdf:li>"));
+
+        let overwritten = writeback::inject_bytes(
+            ImageFormat::Avif,
+            &updated,
+            before.width(),
+            before.height(),
+            &second_patch,
+            true,
+        )?;
+        assert!(String::from_utf8_lossy(&overwritten)
+            .contains("<photoshop:City>Berlin</photoshop:City>"));
+    }
+
+    // Truncated AVIF returns MalformedContainer without panicking.
+    let trunc = fs::read(fixture_path("formats/apollo11-trunc.avif"))?;
+    let patch = MetadataPatch {
+        city: Some("Munich".to_owned()),
+        ..MetadataPatch::default()
+    };
+    let err = writeback::inject_bytes(ImageFormat::Avif, &trunc, 640, 503, &patch, true).err();
+    assert!(matches!(err, Some(WritebackError::MalformedContainer(_))));
+    Ok(())
+}

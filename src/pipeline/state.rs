@@ -32,6 +32,8 @@ struct StateFile {
     places: BTreeMap<String, CachedPlace>,
     #[serde(default)]
     timezones: BTreeMap<String, CachedTimezone>,
+    #[serde(default)]
+    weather: BTreeMap<String, CachedWeatherDay>,
 }
 
 impl Default for StateFile {
@@ -41,6 +43,7 @@ impl Default for StateFile {
             quotas: BTreeMap::new(),
             places: BTreeMap::new(),
             timezones: BTreeMap::new(),
+            weather: BTreeMap::new(),
         }
     }
 }
@@ -117,6 +120,27 @@ struct CachedTimezone {
     found: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     iana: Option<String>,
+}
+
+/// One cached UTC hour of historical weather data (ADR 0009, ADR 0020).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CachedWeatherHour {
+    pub time: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature_c: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wmo_code: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub humidity_percent: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precipitation_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_day: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedWeatherDay {
+    hours: Vec<CachedWeatherHour>,
 }
 
 struct InnerState {
@@ -272,6 +296,24 @@ impl ServiceStateStore {
             },
         };
         inner.file.timezones.insert(key, entry);
+        inner.dirty = true;
+    }
+
+    /// Returns cached hourly weather data for a rounded `(lat, lon, day)` key.
+    pub fn get_weather_day(&self, key: &str) -> Option<Vec<CachedWeatherHour>> {
+        let inner = self.lock();
+        inner.file.weather.get(key).map(|entry| entry.hours.clone())
+    }
+
+    /// Stores hourly weather data for a rounded `(lat, lon, day)` key.
+    pub fn put_weather_day(&self, key: String, hours: Vec<CachedWeatherHour>) {
+        let mut inner = self.lock();
+        if !inner.file.weather.contains_key(&key) && inner.file.weather.len() >= MAX_CACHE_ENTRIES {
+            if let Some(first) = inner.file.weather.keys().next().cloned() {
+                inner.file.weather.remove(&first);
+            }
+        }
+        inner.file.weather.insert(key, CachedWeatherDay { hours });
         inner.dirty = true;
     }
 

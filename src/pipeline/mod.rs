@@ -17,6 +17,6 @@ pub mod writeback;
 
 pub use order::STAGE_ORDER;
 pub use run::{
-    run, run_with, PhotoOutcome, PhotoStatus, RunError, RunReport, Services, MAX_FILE_BYTES,
-    MAX_PARALLEL_MODEL_RUNS, PIXEL_BUDGET,
+    run, run_with, run_with_progress, PhotoOutcome, PhotoStatus, RunError, RunReport, Services,
+    MAX_FILE_BYTES, MAX_PARALLEL_MODEL_RUNS, PIXEL_BUDGET,
 };

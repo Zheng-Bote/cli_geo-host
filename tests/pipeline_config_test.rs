@@ -368,7 +368,10 @@ fn weather_enabled_in_config_and_cli_precedence() -> Result<()> {
         no_redact: true,
         sizes: vec![16],
         thumbnail_format: ThumbnailFormat::Jpeg,
-        weather_config: WeatherConfig { enabled: true },
+        weather_config: WeatherConfig {
+            enabled: true,
+            ..WeatherConfig::default()
+        },
         ..Settings::default()
     };
     let services = Services {

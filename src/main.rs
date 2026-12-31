@@ -22,12 +22,31 @@ fn main() -> ExitCode {
     if settings.weather && settings.offline {
         eprintln!("flagged_thumbs: --offline takes precedence over --weather");
     }
-    let mut on_photo = |outcome: &pipeline::PhotoOutcome| {
+    let mut on_progress = |done: usize, total: usize, outcome: &pipeline::PhotoOutcome| {
+        if settings.progress {
+            let status_label = match outcome.status {
+                pipeline::PhotoStatus::Processed => {
+                    if settings.dry_run {
+                        "dry-run"
+                    } else {
+                        "ok"
+                    }
+                }
+                pipeline::PhotoStatus::Skipped => "skip",
+                pipeline::PhotoStatus::Failed => "fail",
+            };
+            let display_name = outcome
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("?");
+            eprintln!("[{done}/{total}] {status_label} {display_name}");
+        }
         if let Some(message) = &outcome.message {
             eprintln!("{message}");
         }
     };
-    let report = match pipeline::run(&cli.input, &settings, &mut on_photo) {
+    let report = match pipeline::run_with_progress(&cli.input, &settings, &mut on_progress) {
         Ok(report) => report,
         Err(error) => {
             eprintln!("flagged_thumbs: {error}");

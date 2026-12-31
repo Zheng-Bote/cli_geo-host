@@ -1,7 +1,7 @@
-//! Pure-Rust lossless opt-in metadata writeback into original files (ADR 0014, ADR 0017, ADR 0019).
+//! Pure-Rust lossless opt-in metadata writeback into original files (ADR 0014, ADR 0017, ADR 0019, ADR 0020).
 //!
 //! Supports JPEG (APP1 EXIF `Copyright` + APP1 XMP + APP13 Photoshop IPTC), PNG (`eXIf` + `iTXt`
-//! XMP chunk), WebP (RIFF `EXIF` + `XMP ` chunk) and HEIF/HEIC (ISOBMFF `mime` XMP + `Exif`
+//! XMP chunk), WebP (RIFF `EXIF` + `XMP ` chunk) and HEIF/HEIC/AVIF (ISOBMFF `mime` XMP + `Exif`
 //! item). Compressed pixel data and ICC profiles remain byte-identical; existing EXIF SubIFDs and
 //! MakerNotes remain at their original TIFF offsets.
 
@@ -430,7 +430,30 @@ pub fn apply(path: &Path, doc: &Document) -> Result<bool, WritebackError> {
     Ok(true)
 }
 
-/// Losslessly injects `patch` into in-memory image bytes for JPEG, PNG, WebP or HEIF/HEIC.
+/// Returns whether writeback is enabled, the photo's format supports lossless writeback, and the
+/// resolved metadata patch is non-empty (read-only helper for `--dry-run`).
+pub fn would_apply(doc: &Document) -> bool {
+    let cfg = &doc.settings().writeback;
+    if !cfg.enabled {
+        return false;
+    }
+    let Some(format) = doc.format() else {
+        return false;
+    };
+    if !matches!(
+        format,
+        ImageFormat::Jpeg
+            | ImageFormat::Png
+            | ImageFormat::Webp
+            | ImageFormat::Heic
+            | ImageFormat::Avif
+    ) {
+        return false;
+    }
+    !MetadataPatch::from_document(doc, cfg).is_empty()
+}
+
+/// Losslessly injects `patch` into in-memory image bytes for JPEG, PNG, WebP, HEIF/HEIC or AVIF.
 pub fn inject_bytes(
     format: ImageFormat,
     original: &[u8],
@@ -446,7 +469,7 @@ pub fn inject_bytes(
         ImageFormat::Jpeg => inject_jpeg(original, patch, overwrite),
         ImageFormat::Png => inject_png(original, patch, overwrite),
         ImageFormat::Webp => inject_webp(original, width, height, patch, overwrite),
-        ImageFormat::Heic => inject_heic(original, patch, overwrite),
+        ImageFormat::Heic | ImageFormat::Avif => inject_isobmff(original, patch, overwrite),
         other => Err(WritebackError::UnsupportedFormat(other.as_str().to_owned())),
     }
 }
@@ -2346,14 +2369,14 @@ fn read_heic_item_bytes(
     Ok((!out.is_empty()).then_some(out))
 }
 
-fn inject_heic(
+fn inject_isobmff(
     original: &[u8],
     patch: &MetadataPatch,
     overwrite: bool,
 ) -> Result<Vec<u8>, WritebackError> {
     if original.len() < 12 || original.get(4..8) != Some(b"ftyp") {
         return Err(WritebackError::MalformedContainer(
-            "not a valid HEIF/HEIC file".to_owned(),
+            "not a valid ISOBMFF (HEIF/HEIC/AVIF) file".to_owned(),
         ));
     }
 
@@ -2361,13 +2384,15 @@ fn inject_heic(
     let meta_idx = top_boxes
         .iter()
         .position(|b| &b.kind == b"meta")
-        .ok_or_else(|| WritebackError::MalformedContainer("HEIC has no meta box".to_owned()))?;
+        .ok_or_else(|| WritebackError::MalformedContainer("ISOBMFF has no meta box".to_owned()))?;
     let meta_box = &top_boxes[meta_idx];
     let meta_children_start = meta_box
         .data_start
         .checked_add(4)
         .filter(|&s| s <= meta_box.end)
-        .ok_or_else(|| WritebackError::MalformedContainer("truncated HEIC meta box".to_owned()))?;
+        .ok_or_else(|| {
+            WritebackError::MalformedContainer("truncated ISOBMFF meta box".to_owned())
+        })?;
     let meta_full_hdr = &original[meta_box.data_start..meta_children_start];
     let child_boxes = parse_iso_boxes(original, meta_children_start, meta_box.end)?;
 

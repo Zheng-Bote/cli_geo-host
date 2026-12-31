@@ -70,10 +70,13 @@ web/IMG_1.jpg.128.avif   Thumbnail
 | `--timezone <Zone>` | keine | Zeitzone für Aufnahmezeiten ohne eigenen Versatz: IANA-Name, `UTC` oder Versatz wie `+02:00` |
 | `--tag-model <FILE>` | `clip-vit-b32-vision-fp16.onnx` neben dem Programm | Ort der Modelldatei für die Schlagwörter |
 | `--weather` | aus | fragt das Wetter zur Aufnahme bei Open-Meteo ab; nur für nicht kommerzielle Nutzung |
-| `--write-original` | aus | Opt-in: schreibt Adressdaten, Zeitzone, Flagge, Keywords, Beschreibung, Copyright und Wetter verlustfrei ins Original (JPEG/PNG/WebP/HEIC) |
+| `--write-original` | aus | Opt-in: schreibt Adressdaten, Zeitzone, Flagge, Keywords, Beschreibung, Copyright und Wetter verlustfrei ins Original (JPEG/PNG/WebP/HEIC/AVIF) |
 | `--write-overwrite` | aus | überschreibt bestehende Ziel-Tags beim Original-Writeback (überschreibt `[writeback].overwrite = false`) |
 | `--copyright <TEXT>` | leer | setzt den Copyright-Hinweis für JSON und Original-Writeback (EXIF, IPTC, XMP; überschreibt `[copyright].notice`) |
 | `--describe` | aus | Opt-in: generiert fehlende Bildbeschreibungen per lokalem VLM (oMLX unter macOS, sonst Ollama) |
+| `--dry-run` | aus | analysiert Fotos ohne Schreibzugriffe auf `web/`, `cache.json` oder Originale und meldet geplante Aktionen auf `stderr` |
+| `--skip-existing` | aus | überspringt Fotos, deren `web/<name>.json` (`schema_version = 1`, `mtime >= Original`) und angeforderte Thumbnails bereits existieren |
+| `--progress` | aus | gibt während der Verarbeitung `[done/total] <status> <dateiname>` auf `stderr` aus (`stdout` bleibt sauber) |
 
 `--offline` hat Vorrang vor `--weather`, `[timezone]`, Nominatim und `--describe`.
 Kommandozeilenoptionen überschreiben stets die entsprechenden Werte aus der
@@ -96,7 +99,7 @@ das Programm in folgender Reihenfolge nach einer Konfigurationsdatei:
 | `[cache]` | Persistenter Cache & Tageszähler außerhalb von `web/` (`enabled`, `path` leer = Nutzer-Cache-Ordner, `query_decimals = 4` für Online-Abfragen, getrennt von `--gps-decimals`) |
 | `[models]` | Optionale externe Modellpfade (`dir`, `tag_model`, `face_model`, `ocr_det_model`, `ocr_rec_model`, `ocr_rec_config`); SHA-256 wird geprüft, bei YuNet/PP-OCRv5 Fallback auf eingebettete Modelle |
 | `[ai_tagging]` | CLIP-Schlagwörter (`enabled = true`, `min_confidence = 0.10`, `max_tags = 5`, Bereich `1..=20`) |
-| `[weather]` | Wetterabfrage über Open-Meteo (`enabled = false`, überschreibbar per `--weather`) |
+| `[weather]` | Wetterabfrage über Open-Meteo (`enabled = false`, `daily_limit = 2000`, `delay_seconds = 0.2`, persistent über `[cache]` gecacht; überschreibbar per `--weather`) |
 | `[privacy_redact]` | Schwärzung (`enabled = true`, `style = "blur" \| "pixelate" \| "blackout"`, `block_size = 16`, `blur_sigma = 24.0`, `redact_faces = true`, `redact_plates = true`) |
 | `[copyright]` | Standard-Copyright-Hinweis (`notice = ""`, überschreibbar per `--copyright`) |
 | `[writeback]` | Opt-in-Writeback ins Original (`enabled = false`, `address`, `timezone`, `country_flag`, `keywords`, `description`, `copyright`, `weather`, `overwrite = false`) |
@@ -190,10 +193,11 @@ mehreren Kilometern berechnet, keine Messung am Ort.
 
 Der kostenlose Zugang ist nur für nicht kommerzielle Nutzung erlaubt; Webseiten
 mit Werbung oder Abonnements zählen als kommerziell. Erlaubt sind weniger als
-10 000 Anfragen am Tag. Das Programm fragt höchstens 2000-mal je Lauf an und
-zählt nicht über Läufe hinweg. Wer die Werte anzeigt, nennt „Weather data by
-Open-Meteo.com“ mit Link; die Daten stehen unter CC BY 4.0
-([Bedingungen](https://open-meteo.com/en/terms)).
+10 000 Anfragen am Tag. Mit aktivem `[cache]` speichert das Programm Tagesantworten
+(auf zwei Nachkommastellen gerundet) sowie den UTC-Tageszähler (`[weather].daily_limit`,
+Vorgabe `2000`) persistent in `cache.json` über Läufe und Ordner hinweg. Wer die Werte
+anzeigt, nennt „Weather data by Open-Meteo.com“ mit Link; die Daten stehen unter
+CC BY 4.0 ([Bedingungen](https://open-meteo.com/en/terms)).
 
 ## Bildbeschreibungen (`--describe`)
 
@@ -226,8 +230,8 @@ ermittelte Metadaten verlustfrei (ohne Bild-Rekodierung) und atomar in reinem Ru
 Original zurück:
 
 - **Unterstützte Formate:** JPEG (APP1 EXIF `Copyright` + APP1 XMP + APP13 IPTC), PNG
-  (`eXIf` + `iTXt` XMP), WebP (RIFF `EXIF` + `XMP ` + `VP8X`) und HEIF/HEIC (ISOBMFF
-  `mime` `application/rdf+xml` XMP + `Exif`-Item). Andere Formate (TIFF, BMP, AVIF)
+  (`eXIf` + `iTXt` XMP), WebP (RIFF `EXIF` + `XMP ` + `VP8X`) sowie HEIF/HEIC und AVIF
+  (ISOBMFF `mime` `application/rdf+xml` XMP + `Exif`-Item). Andere Formate (TIFF, BMP)
   bleiben unverändert und erhalten eine nicht-fatale Warnung.
 - **Schreibbare Kategorien (einzeln schaltbar unter `[writeback]`):**
   - `address`: Land, Region, Ort (englisch und lokal) sowie zusammengesetzte Adressen
@@ -264,7 +268,7 @@ Original zurück:
 JPEG, PNG, TIFF, BMP, WebP, HEIC/HEIF und AVIF werden am Inhalt erkannt, nicht an der
 Dateiendung. Andere Dateien in einem Ordner werden übergangen; GIF, RAW-Formate und
 Videos werden nicht verarbeitet. Metadaten liest das Programm aus EXIF, bei JPEG
-zusätzlich aus IPTC und XMP, sowie XMP aus PNG, WebP und HEIF/HEIC.
+zusätzlich aus IPTC und XMP, sowie XMP aus PNG, WebP, HEIF/HEIC und AVIF.
 
 ## JSON
 
@@ -374,6 +378,7 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 - [PRD — Metadaten-Vervollständigung und Writeback-Korrekturen](docs/prd/metadata-writeback-extensions.md) | [Tech Spec — Metadaten-Vervollständigung und Writeback-Korrekturen](docs/design/metadata-writeback-extensions.md)
 - [PRD — Erweiterte Offline-Länderdaten](docs/prd/country-details-offline.md) | [Tech Spec — Erweiterte Offline-Länderdaten](docs/design/country-details-offline.md)
 - [PRD — XMP-Lesen und Writeback für HEIF/HEIC](docs/prd/heif-xmp-writeback.md) | [Tech Spec — XMP-Lesen und Writeback für HEIF/HEIC](docs/design/heif-xmp-writeback.md)
+- [PRD — AVIF-Writeback, persistenter Open-Meteo-Cache und CLI-UX](docs/prd/avif-cache-cli-ux.md) | [Tech Spec — AVIF-Writeback, persistenter Open-Meteo-Cache und CLI-UX](docs/design/avif-cache-cli-ux.md)
 - Architekturentscheidungen: [ADR 0001](docs/adr/0001-image-codecs.md),
   [ADR 0002](docs/adr/0002-offline-geodata.md),
   [ADR 0003](docs/adr/0003-geocoding-service.md),
@@ -392,5 +397,6 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
   [ADR 0016](docs/adr/0016-clip-fp16-model.md),
   [ADR 0017](docs/adr/0017-metadata-writeback-extensions.md),
   [ADR 0018](docs/adr/0018-country-details-offline.md),
-  [ADR 0019](docs/adr/0019-heif-xmp-writeback.md)
+  [ADR 0019](docs/adr/0019-heif-xmp-writeback.md),
+  [ADR 0020](docs/adr/0020-avif-weather-cache-cli-ux.md)
 - [AGENTS.md](AGENTS.md)
