@@ -25,6 +25,15 @@ pub const DEFAULT_WEATHER_DAILY_LIMIT: u32 = 2000;
 /// Default and minimum delay between Open-Meteo requests in milliseconds (ADR 0009, ADR 0020).
 pub const DEFAULT_WEATHER_DELAY_MS: u64 = 200;
 
+/// Default HTTPS endpoint for the optional geocode.xyz service (ADR 0021).
+pub const DEFAULT_GEOCODE_XYZ_URL: &str = "https://geocode.xyz";
+
+/// Default daily request limit for geocode.xyz (ADR 0021).
+pub const DEFAULT_GEOCODE_XYZ_DAILY_LIMIT: u32 = 500;
+
+/// Default and public minimum delay between geocode.xyz requests in milliseconds (ADR 0021).
+pub const DEFAULT_GEOCODE_XYZ_DELAY_MS: u64 = 1000;
+
 /// Default decimal places used for online queries and cache keys (ADR 0012).
 pub const DEFAULT_QUERY_DECIMALS: u8 = 4;
 
@@ -330,7 +339,7 @@ impl Default for DescriptionConfig {
     }
 }
 
-/// Settings for the online Nominatim reverse geocoder (ADR 0012).
+/// Settings for the online Nominatim reverse geocoder (ADR 0012, ADR 0021).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NominatimConfig {
     pub url: String,
@@ -338,6 +347,9 @@ pub struct NominatimConfig {
     pub user: Option<String>,
     pub daily_limit: u32,
     pub delay_ms: u64,
+    /// When true, performs a second rate-limited request with the country's primary language
+    /// for non-English countries to populate `local_*` / `address_local`.
+    pub fetch_local_names: bool,
 }
 
 impl Default for NominatimConfig {
@@ -348,6 +360,42 @@ impl Default for NominatimConfig {
             user: None,
             daily_limit: DEFAULT_NOMINATIM_DAILY_LIMIT,
             delay_ms: DEFAULT_NOMINATIM_DELAY_MS,
+            fetch_local_names: false,
+        }
+    }
+}
+
+/// Ordering role for the optional geocode.xyz online service (ADR 0021).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GeocodeXyzRole {
+    /// Queried after embedded `places.bin` and Nominatim (or GeoNames Timezone).
+    #[default]
+    Fallback,
+    /// Queried directly after embedded `places.bin`, with Nominatim (or GeoNames Timezone) as fallback.
+    Primary,
+}
+
+/// Settings for the optional HTTPS geocode.xyz service (ADR 0021).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeocodeXyzConfig {
+    pub enabled: bool,
+    pub url: String,
+    pub api_key: Option<String>,
+    pub daily_limit: u32,
+    pub delay_ms: u64,
+    pub role: GeocodeXyzRole,
+}
+
+impl Default for GeocodeXyzConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            url: DEFAULT_GEOCODE_XYZ_URL.to_owned(),
+            api_key: None,
+            daily_limit: DEFAULT_GEOCODE_XYZ_DAILY_LIMIT,
+            delay_ms: DEFAULT_GEOCODE_XYZ_DELAY_MS,
+            role: GeocodeXyzRole::Fallback,
         }
     }
 }
@@ -409,6 +457,7 @@ pub struct Settings {
     pub tag_model: Option<PathBuf>,
     pub weather: bool,
     pub nominatim: NominatimConfig,
+    pub geocode_xyz: GeocodeXyzConfig,
     pub timezone_service: TimezoneServiceConfig,
     pub cache: CacheConfig,
     pub models: ModelsConfig,
@@ -438,6 +487,7 @@ impl Default for Settings {
             tag_model: None,
             weather: false,
             nominatim: NominatimConfig::default(),
+            geocode_xyz: GeocodeXyzConfig::default(),
             timezone_service: TimezoneServiceConfig::default(),
             cache: CacheConfig::default(),
             models: ModelsConfig::default(),

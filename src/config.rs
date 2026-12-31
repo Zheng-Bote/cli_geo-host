@@ -2,10 +2,11 @@
 
 use crate::model::{
     default_user_agent, AiTaggingConfig, CacheConfig, CopyrightConfig, DescriptionBackend,
-    DescriptionConfig, ModelsConfig, NominatimConfig, PrivacyRedactConfig, RedactionStyle,
-    TimezoneServiceConfig, WeatherConfig, WritebackConfig, DEFAULT_AI_TAG_MAX_TAGS,
-    DEFAULT_AI_TAG_MIN_CONFIDENCE_BP, DEFAULT_DESCRIPTION_MAX_DIMENSION,
-    DEFAULT_DESCRIPTION_TIMEOUT_SECS, DEFAULT_GEOCODER_URL, DEFAULT_NOMINATIM_DAILY_LIMIT,
+    DescriptionConfig, GeocodeXyzConfig, GeocodeXyzRole, ModelsConfig, NominatimConfig,
+    PrivacyRedactConfig, RedactionStyle, TimezoneServiceConfig, WeatherConfig, WritebackConfig,
+    DEFAULT_AI_TAG_MAX_TAGS, DEFAULT_AI_TAG_MIN_CONFIDENCE_BP, DEFAULT_DESCRIPTION_MAX_DIMENSION,
+    DEFAULT_DESCRIPTION_TIMEOUT_SECS, DEFAULT_GEOCODER_URL, DEFAULT_GEOCODE_XYZ_DAILY_LIMIT,
+    DEFAULT_GEOCODE_XYZ_DELAY_MS, DEFAULT_GEOCODE_XYZ_URL, DEFAULT_NOMINATIM_DAILY_LIMIT,
     DEFAULT_NOMINATIM_DELAY_MS, DEFAULT_QUERY_DECIMALS, DEFAULT_REDACT_BLOCK_SIZE,
     DEFAULT_REDACT_BLUR_SIGMA_TENTHS, DEFAULT_TIMEZONE_DAILY_LIMIT, DEFAULT_TIMEZONE_DELAY_MS,
     DEFAULT_TIMEZONE_URL, DEFAULT_WEATHER_DAILY_LIMIT, DEFAULT_WEATHER_DELAY_MS, MAX_AI_TAG_COUNT,
@@ -28,8 +29,14 @@ pub const ENV_TIMEZONE_USER: &str = "FLAGGED_THUMBS_TIMEZONE_USER";
 /// Environment variable overriding `[description].api_key`.
 pub const ENV_DESCRIPTION_API_KEY: &str = "FLAGGED_THUMBS_DESCRIPTION_API_KEY";
 
+/// Environment variable overriding `[geocode_xyz].api_key`.
+pub const ENV_GEOCODE_XYZ_KEY: &str = "FLAGGED_THUMBS_GEOCODE_XYZ_KEY";
+
 /// Public Nominatim host that enforces at least 1.0 s delay between requests.
 pub const PUBLIC_NOMINATIM_HOST: &str = "nominatim.openstreetmap.org";
+
+/// Public geocode.xyz host that enforces at least 1.0 s delay between requests.
+pub const PUBLIC_GEOCODE_XYZ_HOST: &str = "geocode.xyz";
 
 /// Public GeoNames HTTPS host requiring a username.
 pub const GEONAMES_HOST: &str = "secure.geonames.org";
@@ -41,6 +48,7 @@ const MAX_COPYRIGHT_CHARS: usize = 500;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LoadedConfig {
     pub nominatim: NominatimConfig,
+    pub geocode_xyz: GeocodeXyzConfig,
     pub timezone_service: TimezoneServiceConfig,
     pub cache: CacheConfig,
     pub models: ModelsConfig,
@@ -57,6 +65,7 @@ pub struct LoadedConfig {
 #[serde(deny_unknown_fields)]
 struct RawConfig {
     nominatim: Option<RawNominatim>,
+    geocode_xyz: Option<RawGeocodeXyz>,
     timezone: Option<RawTimezone>,
     cache: Option<RawCache>,
     models: Option<RawModels>,
@@ -76,6 +85,18 @@ struct RawNominatim {
     user: Option<String>,
     daily_limit: Option<u32>,
     delay_seconds: Option<f64>,
+    fetch_local_names: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGeocodeXyz {
+    enabled: Option<bool>,
+    url: Option<String>,
+    api_key: Option<String>,
+    daily_limit: Option<u32>,
+    delay_seconds: Option<f64>,
+    role: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -170,10 +191,15 @@ struct RawDescription {
 pub fn load_for_cli(explicit: Option<&Path>) -> Result<LoadedConfig, String> {
     let env_tz_user = env_non_empty(ENV_TIMEZONE_USER);
     let env_desc_key = env_non_empty(ENV_DESCRIPTION_API_KEY);
+    let env_gxyz_key = env_non_empty(ENV_GEOCODE_XYZ_KEY);
     let mut loaded = load_with_search(explicit, &default_config_paths(), env_tz_user.as_deref())?;
     if let Some(key) = env_desc_key {
         validate_header_or_param(&key, "description.api_key")?;
         loaded.description.api_key = Some(key);
+    }
+    if let Some(key) = env_gxyz_key {
+        validate_header_or_param(&key, "geocode_xyz.api_key")?;
+        loaded.geocode_xyz.api_key = Some(key);
     }
     Ok(loaded)
 }
@@ -213,6 +239,7 @@ pub fn parse_toml(text: &str) -> Result<LoadedConfig, String> {
         toml::from_str(text).map_err(|error| format!("invalid TOML configuration: {error}"))?;
 
     let nominatim = build_nominatim(raw.nominatim)?;
+    let geocode_xyz = build_geocode_xyz(raw.geocode_xyz)?;
     let timezone_service = build_timezone(raw.timezone)?;
     let cache = build_cache(raw.cache)?;
     let models = build_models(raw.models)?;
@@ -225,6 +252,7 @@ pub fn parse_toml(text: &str) -> Result<LoadedConfig, String> {
 
     Ok(LoadedConfig {
         nominatim,
+        geocode_xyz,
         timezone_service,
         cache,
         models,
@@ -269,6 +297,7 @@ fn build_nominatim(raw: Option<RawNominatim>) -> Result<NominatimConfig, String>
         None => DEFAULT_NOMINATIM_DELAY_MS,
     };
     validate_public_nominatim_delay(&host, delay_ms)?;
+    let fetch_local_names = raw.fetch_local_names.unwrap_or(false);
 
     Ok(NominatimConfig {
         url,
@@ -276,6 +305,69 @@ fn build_nominatim(raw: Option<RawNominatim>) -> Result<NominatimConfig, String>
         user,
         daily_limit,
         delay_ms,
+        fetch_local_names,
+    })
+}
+
+fn build_geocode_xyz(raw: Option<RawGeocodeXyz>) -> Result<GeocodeXyzConfig, String> {
+    let Some(raw) = raw else {
+        return Ok(GeocodeXyzConfig::default());
+    };
+    let enabled = raw.enabled.unwrap_or(false);
+    let url = raw
+        .url
+        .unwrap_or_else(|| DEFAULT_GEOCODE_XYZ_URL.to_owned())
+        .trim_end_matches('/')
+        .to_owned();
+    let host = validate_https_url(&url, "geocode_xyz.url")?;
+
+    let api_key = match raw.api_key {
+        Some(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                validate_header_or_param(trimmed, "geocode_xyz.api_key")?;
+                Some(trimmed.to_owned())
+            }
+        }
+        None => None,
+    };
+
+    let daily_limit = raw.daily_limit.unwrap_or(DEFAULT_GEOCODE_XYZ_DAILY_LIMIT);
+    validate_daily_limit(daily_limit, "geocode_xyz.daily_limit")?;
+
+    let delay_ms = match raw.delay_seconds {
+        Some(seconds) => validate_delay_seconds(seconds, "geocode_xyz.delay_seconds", 0.0)?,
+        None => DEFAULT_GEOCODE_XYZ_DELAY_MS,
+    };
+    if host.eq_ignore_ascii_case(PUBLIC_GEOCODE_XYZ_HOST) && delay_ms < DEFAULT_GEOCODE_XYZ_DELAY_MS
+    {
+        return Err(format!(
+            "geocode_xyz.delay_seconds must be at least 1.0 for {PUBLIC_GEOCODE_XYZ_HOST}"
+        ));
+    }
+
+    let role = match raw.role.as_deref() {
+        None => GeocodeXyzRole::Fallback,
+        Some(value) => match value.trim().to_ascii_lowercase().as_str() {
+            "fallback" => GeocodeXyzRole::Fallback,
+            "primary" => GeocodeXyzRole::Primary,
+            other => {
+                return Err(format!(
+                    "invalid geocode_xyz.role '{other}'; expected fallback or primary"
+                ));
+            }
+        },
+    };
+
+    Ok(GeocodeXyzConfig {
+        enabled,
+        url,
+        api_key,
+        daily_limit,
+        delay_ms,
+        role,
     })
 }
 

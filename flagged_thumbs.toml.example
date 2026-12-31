@@ -1,4 +1,4 @@
-# Beispielkonfiguration für flagged_thumbs (ADR 0011–0020).
+# Beispielkonfiguration für flagged_thumbs (ADR 0011–0021).
 # Kopieren nach `flagged_thumbs.toml` oder per `--config <Datei>` übergeben.
 # Kommandozeilenoptionen (--geocoder-url, --gps-decimals, --timezone, --tag-model,
 # --weather, --no-redact, --write-original, --write-overwrite, --copyright, --describe,
@@ -17,6 +17,26 @@ daily_limit = 500
 # Mindestabstand in Sekunden zwischen Ende einer Anfrage und Beginn der nächsten.
 # Für das öffentliche nominatim.openstreetmap.org gilt mindestens 1.0 Sekunde.
 delay_seconds = 1.0
+# Optional lokale Ortsnamen für nicht-englischsprachige Länder per gedrosselter Zweitabfrage
+# (`accept-language=<Primärsprache aus data/countries.tsv>`) nachladen (Standard: false).
+# Englischsprachige Länder werden ohne Zusatzanfrage befüllt.
+fetch_local_names = false
+
+[geocode_xyz]
+# Optionaler HTTPS-Dienst für Adresse und IANA-Zeitzone in einem Aufruf (`moreinfo=1`, Opt-in, Standard: false).
+# Der eingebettete Offline-Gazetteer (`places.bin`) hat stets Vorrang; `--offline` schaltet den Dienst ab.
+enabled = false
+# HTTPS-Endpunkt (ohne Query, Fragment oder Zugangsdaten).
+url = "https://geocode.xyz"
+# Optionaler API-Key (bevorzugt über die Umgebungsvariable FLAGGED_THUMBS_GEOCODE_XYZ_KEY setzen;
+# erscheint niemals in web/*.json, cache.json oder Warnungen).
+api_key = ""
+# Maximale Anzahl geocode.xyz-Anfragen pro UTC-Tag (0 = nur Cache, max. 100000).
+daily_limit = 500
+# Mindestabstand in Sekunden zwischen Anfragen (für geocode.xyz mindestens 1.0).
+delay_seconds = 1.0
+# Reihenfolge nach `places.bin`: "fallback" (Vorgabe: nach Nominatim / GeoNames) oder "primary" (vor Nominatim).
+role = "fallback"
 
 [timezone]
 # Automatische Zeitzonenermittlung anhand von GPS-Koordinaten (für Fotos ohne EXIF-Offset

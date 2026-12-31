@@ -143,6 +143,7 @@ impl Cli {
             tag_model,
             weather,
             nominatim: loaded.nominatim,
+            geocode_xyz: loaded.geocode_xyz,
             timezone_service: loaded.timezone_service,
             cache: loaded.cache,
             models: loaded.models,

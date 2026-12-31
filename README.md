@@ -94,7 +94,8 @@ das Programm in folgender Reihenfolge nach einer Konfigurationsdatei:
 
 | Abschnitt | Zweck & wichtige Felder |
 | :--- | :--- |
-| `[nominatim]` | `url` (nur `https://`), `user_agent`, `user` (als `email`-Parameter), `daily_limit` (Vorgabe `500`), `delay_seconds` (Vorgabe `1.0`; für `nominatim.openstreetmap.org` mind. `1.0`) |
+| `[nominatim]` | `url` (nur `https://`), `user_agent`, `user` (als `email`-Parameter), `daily_limit` (Vorgabe `500`), `delay_seconds` (Vorgabe `1.0`; für `nominatim.openstreetmap.org` mind. `1.0`), `fetch_local_names` (Vorgabe `false`, opt-in lokale Namen für nicht-englischsprachige Länder) |
+| `[geocode_xyz]` | Optionaler HTTPS-Dienst für Adresse & IANA-Zeitzone in einem `moreinfo=1`-Aufruf (`enabled = false`, `url = "https://geocode.xyz"`, `api_key`, `daily_limit = 500`, `delay_seconds = 1.0`, `role = "fallback" \| "primary"`) |
 | `[timezone]` | Optionaler HTTPS-Zeitzonendienst aus GPS-Koordinaten (`enabled`, `url` Vorgabe `https://secure.geonames.org/timezoneJSON`, `username`, `daily_limit = 1000`, `delay_seconds = 0.2`) |
 | `[cache]` | Persistenter Cache & Tageszähler außerhalb von `web/` (`enabled`, `path` leer = Nutzer-Cache-Ordner, `query_decimals = 4` für Online-Abfragen, getrennt von `--gps-decimals`) |
 | `[models]` | Optionale externe Modellpfade (`dir`, `tag_model`, `face_model`, `ocr_det_model`, `ocr_rec_model`, `ocr_rec_config`); SHA-256 wird geprüft, bei YuNet/PP-OCRv5 Fallback auf eingebettete Modelle |
@@ -110,6 +111,7 @@ das Programm in folgender Reihenfolge nach einer Konfigurationsdatei:
 | Variable | Wirkung |
 | :--- | :--- |
 | `FLAGGED_THUMBS_TIMEZONE_USER` | überschreibt `[timezone].username` (z. B. GeoNames-Benutzername) |
+| `FLAGGED_THUMBS_GEOCODE_XYZ_KEY` | überschreibt `[geocode_xyz].api_key` (optionaler Auth-Token für `geocode.xyz`) |
 | `FLAGGED_THUMBS_DESCRIPTION_API_KEY` | überschreibt `[description].api_key` (optionaler Bearer-Token für den VLM-Server) |
 
 ## Schwärzung
@@ -351,7 +353,8 @@ Zusage für andere Rechner oder Fotos:
 
 - Eingebettete Ortsdaten: GeoNames (CC BY 4.0); Länder-, Kontinent- und
   Weltregionsnamen: Unicode CLDR
-- Online-Ortsnamen: Nominatim, © OpenStreetMap contributors (ODbL)
+- Online-Ortsnamen: Nominatim, © OpenStreetMap contributors (ODbL); optional
+  `geocode.xyz` (`[geocode_xyz].enabled = true`, Adresse + IANA-Zeitzone)
 - Online-Zeitzonen (optional): GeoNames (CC BY 4.0), nur bei `[timezone].enabled = true`
 - Eingebettete Modelle für die Erkennung: YuNet (MIT) und PP-OCRv5 mobile
   (Apache-2.0), siehe [`data/models/SOURCES.md`](data/models/SOURCES.md)
@@ -379,6 +382,7 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 - [PRD — Erweiterte Offline-Länderdaten](docs/prd/country-details-offline.md) | [Tech Spec — Erweiterte Offline-Länderdaten](docs/design/country-details-offline.md)
 - [PRD — XMP-Lesen und Writeback für HEIF/HEIC](docs/prd/heif-xmp-writeback.md) | [Tech Spec — XMP-Lesen und Writeback für HEIF/HEIC](docs/design/heif-xmp-writeback.md)
 - [PRD — AVIF-Writeback, persistenter Open-Meteo-Cache und CLI-UX](docs/prd/avif-cache-cli-ux.md) | [Tech Spec — AVIF-Writeback, persistenter Open-Meteo-Cache und CLI-UX](docs/design/avif-cache-cli-ux.md)
+- [PRD — Optionaler `geocode.xyz`-Dienst und lokale Ortsnamen bei Nominatim](docs/prd/geocode-xyz-and-local-places.md) | [Tech Spec — Optionaler `geocode.xyz`-Dienst und lokale Ortsnamen bei Nominatim](docs/design/geocode-xyz-and-local-places.md)
 - Architekturentscheidungen: [ADR 0001](docs/adr/0001-image-codecs.md),
   [ADR 0002](docs/adr/0002-offline-geodata.md),
   [ADR 0003](docs/adr/0003-geocoding-service.md),
@@ -398,5 +402,6 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
   [ADR 0017](docs/adr/0017-metadata-writeback-extensions.md),
   [ADR 0018](docs/adr/0018-country-details-offline.md),
   [ADR 0019](docs/adr/0019-heif-xmp-writeback.md),
-  [ADR 0020](docs/adr/0020-avif-weather-cache-cli-ux.md)
+  [ADR 0020](docs/adr/0020-avif-weather-cache-cli-ux.md),
+  [ADR 0021](docs/adr/0021-geocode-xyz-and-local-places.md)
 - [AGENTS.md](AGENTS.md)

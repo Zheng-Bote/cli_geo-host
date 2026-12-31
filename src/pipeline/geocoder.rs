@@ -3,6 +3,7 @@ pub use super::http::MAX_RESPONSE_BYTES;
 pub use super::http::{Clock, HttpTransport, SystemClock, Transport, TransportError};
 use super::state::{current_utc_day, ServiceStateStore};
 use crate::model::{NominatimConfig, DEFAULT_NOMINATIM_DAILY_LIMIT};
+use crate::stages::countryflag::lookup_country;
 use crate::stages::ports::{PlaceError, PlaceService, QueryCoord, ServicePlace};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -120,10 +121,10 @@ impl PlaceService for Geocoder {
             state.cache.insert(key, Err(error.clone()));
             return Err(error);
         }
-        let url = build_url(&self.config, at);
+        let url = build_url(&self.config, at, "en");
         let result = self.transport.get(&url);
         state.last_finished = Some(self.clock.now());
-        let outcome = match result {
+        let mut outcome = match result {
             Ok(body) => parse_response(&body),
             Err(TransportError::Status(code)) if code == 403 || code == 429 => {
                 let reason = format!("HTTP status {code}");
@@ -137,6 +138,9 @@ impl PlaceService for Geocoder {
                 Err(PlaceError::Unavailable("request failed".to_owned()))
             }
         };
+        if let Ok(Some(ref mut place)) = outcome {
+            self.populate_local_names(at, place, &mut state);
+        }
         if let Ok(place) = &outcome {
             self.store.put_place(key.clone(), place.as_ref());
         }
@@ -145,12 +149,78 @@ impl PlaceService for Geocoder {
     }
 }
 
-fn build_url(config: &NominatimConfig, at: QueryCoord) -> String {
+impl Geocoder {
+    fn populate_local_names(&self, at: QueryCoord, place: &mut ServicePlace, state: &mut State) {
+        let Some(lang) = place
+            .country_code
+            .as_deref()
+            .and_then(primary_language_for_country)
+        else {
+            return;
+        };
+        if lang == "en" {
+            place.local_country = place.country.clone();
+            place.local_region = place.region.clone();
+            place.local_city = place.city.clone();
+            place.local_language = Some(lang);
+            return;
+        }
+        if !self.config.fetch_local_names || state.blocked.is_some() {
+            return;
+        }
+        if self.store.quota_used(SERVICE_KEY) >= self.config.daily_limit {
+            return;
+        }
+        if let Some(finished) = state.last_finished {
+            let elapsed = self.clock.now().saturating_sub(finished);
+            if elapsed < self.delay {
+                self.clock.sleep(self.delay - elapsed);
+            }
+        }
+        if !self
+            .store
+            .try_consume_quota(SERVICE_KEY, self.config.daily_limit)
+        {
+            return;
+        }
+        let local_url = build_url(&self.config, at, &lang);
+        let local_result = self.transport.get(&local_url);
+        state.last_finished = Some(self.clock.now());
+        match local_result {
+            Ok(body) => {
+                if let Ok(Some(local_place)) = parse_response(&body) {
+                    place.local_country = local_place.country;
+                    place.local_region = local_place.region;
+                    place.local_city = local_place.city;
+                    place.local_language = Some(lang);
+                }
+            }
+            Err(TransportError::Status(code)) if code == 403 || code == 429 => {
+                state.blocked = Some(format!("HTTP status {code}"));
+            }
+            Err(_) => {}
+        }
+    }
+}
+
+fn primary_language_for_country(country_code: &str) -> Option<String> {
+    let info = lookup_country(country_code)?;
+    let first = info.language_list().into_iter().next()?;
+    let primary = first.split(['-', '_']).next()?.trim();
+    if (2..=3).contains(&primary.len()) && primary.bytes().all(|b| b.is_ascii_alphabetic()) {
+        Some(primary.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn build_url(config: &NominatimConfig, at: QueryCoord, accept_language: &str) -> String {
     let endpoint = config.url.as_str();
     let lat = at.format_lat();
     let lon = at.format_lon();
+    let lang = encode_query_component(accept_language);
     let mut url =
-        format!("{endpoint}?format=jsonv2&lat={lat}&lon={lon}&zoom=13&accept-language=en");
+        format!("{endpoint}?format=jsonv2&lat={lat}&lon={lon}&zoom=13&accept-language={lang}");
     if let Some(user) = &config.user {
         url.push_str("&email=");
         url.push_str(&encode_query_component(user));
@@ -192,6 +262,9 @@ fn parse_response(body: &str) -> Result<Option<ServicePlace>, PlaceError> {
         local_region: None,
         local_city: None,
         local_language: None,
+        source: None,
+        attribution: None,
+        license: None,
     };
     if place.country_code.is_none()
         && place.country.is_none()

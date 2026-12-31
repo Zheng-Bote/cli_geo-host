@@ -162,6 +162,15 @@ fn record_from_service(status: Status, place: Option<ServicePlace>) -> PlaceReco
     let local_country = non_empty(place.local_country);
     let local_region = non_empty(place.local_region);
     let local_city = non_empty(place.local_city);
+    let source = non_empty(place.source).unwrap_or_else(|| OSM_SOURCE.to_owned());
+    let (attribution, license) = if source == OSM_SOURCE {
+        (
+            non_empty(place.attribution).or_else(|| Some(OSM_ATTRIBUTION.to_owned())),
+            non_empty(place.license).or_else(|| Some(OSM_LICENSE.to_owned())),
+        )
+    } else {
+        (non_empty(place.attribution), non_empty(place.license))
+    };
     let address_english = if status == Status::Found {
         join_address_parts(&[city.as_deref(), region.as_deref(), country.as_deref()])
     } else {
@@ -178,9 +187,9 @@ fn record_from_service(status: Status, place: Option<ServicePlace>) -> PlaceReco
     };
     PlaceRecord {
         status,
-        source: Some(OSM_SOURCE.to_owned()),
-        attribution: Some(OSM_ATTRIBUTION.to_owned()),
-        license: Some(OSM_LICENSE.to_owned()),
+        source: Some(source),
+        attribution,
+        license,
         country_code: non_empty(place.country_code),
         country,
         region,

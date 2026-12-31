@@ -199,6 +199,9 @@ pub struct ServicePlace {
     pub local_region: Option<String>,
     pub local_city: Option<String>,
     pub local_language: Option<String>,
+    pub source: Option<String>,
+    pub attribution: Option<String>,
+    pub license: Option<String>,
 }
 
 /// Failure that makes the whole photo fail.
