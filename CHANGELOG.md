@@ -60,7 +60,10 @@
   berechnet den historischen UTC-Versatz lokal über `jiff` (damit auch für
   `--weather` nutzbar).
 - Ergänzt zu jedem Ländercode Flaggen-Emoji, Ländername, Kontinent und Weltregion aus
-  Unicode CLDR.
+  Unicode CLDR 49.1 sowie vollständig offline `cca3` (ISO alpha-3), Hauptstadt
+  (`capital`), Währungscode (`currency_code`) und Sprachen (`languages`) aus GeoNames
+  `countryInfo.txt` (inkl. `Xmp.photoshop.Cca3` und `Xmp.photoshop.Capital` beim
+  Writeback).
 - Erzeugt höchstens fünf englische Schlagwörter zum Bildinhalt mit
   Wahrscheinlichkeit aus einer festen Liste ohne Begriffe zu persönlichen
   Merkmalen; das Modell (FP16, rund 176 MB, sättigungsfrei auch auf x86_64 ohne

@@ -17,6 +17,7 @@
     "docs/adr/0014-original-metadata-writeback.md": "44ec9b3d06d943efbe2dc69386fe0a81efcb4f1b54a6a54b43ec9f09b1c679f1",
     "docs/adr/0015-local-vlm-photo-description.md": "e71449c895e8d4f12709b05aad6487d3ee09c58066c5d66f4b2645118d516452",
     "docs/adr/0016-clip-fp16-model.md": "0dfdc7c747a5c5f59ad231f08530e7c427d6f9a51becf39cef623c75775a3e9f",
-    "docs/adr/0017-metadata-writeback-extensions.md": "5e4741a83ee78d0e92215bd8bfaf66ffdbf700c385cf174f22f1120fef698382"
+    "docs/adr/0017-metadata-writeback-extensions.md": "5e4741a83ee78d0e92215bd8bfaf66ffdbf700c385cf174f22f1120fef698382",
+    "docs/adr/0018-country-details-offline.md": "6972517c64de225e64a283a44422dbb04d46340cfd302989b276ed03a9df7df5"
   }
 }

@@ -218,6 +218,14 @@ pub struct CountryRecord {
     pub continent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cca3: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capital: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<String>,
 }
 
 impl CountryRecord {
@@ -230,6 +238,10 @@ impl CountryRecord {
             flag_emoji: None,
             continent: None,
             region: None,
+            cca3: None,
+            capital: None,
+            currency_code: None,
+            languages: Vec::new(),
         }
     }
 }

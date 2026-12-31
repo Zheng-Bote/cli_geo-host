@@ -1,251 +1,251 @@
-# code	name	continent	region (Unicode CLDR 49.1, en)
-AD	Andorra	Europe	Southern Europe
-AE	United Arab Emirates	Asia	Western Asia
-AF	Afghanistan	Asia	Southern Asia
-AG	Antigua & Barbuda	Americas	Caribbean
-AI	Anguilla	Americas	Caribbean
-AL	Albania	Europe	Southern Europe
-AM	Armenia	Asia	Western Asia
-AO	Angola	Africa	Middle Africa
-AQ	Antarctica	Oceania	Outlying Oceania
-AR	Argentina	Americas	South America
-AS	American Samoa	Oceania	Polynesia
-AT	Austria	Europe	Western Europe
-AU	Australia	Oceania	Australasia
-AW	Aruba	Americas	Caribbean
-AX	Åland Islands	Europe	Northern Europe
-AZ	Azerbaijan	Asia	Western Asia
-BA	Bosnia & Herzegovina	Europe	Southern Europe
-BB	Barbados	Americas	Caribbean
-BD	Bangladesh	Asia	Southern Asia
-BE	Belgium	Europe	Western Europe
-BF	Burkina Faso	Africa	Western Africa
-BG	Bulgaria	Europe	Eastern Europe
-BH	Bahrain	Asia	Western Asia
-BI	Burundi	Africa	Eastern Africa
-BJ	Benin	Africa	Western Africa
-BL	St. Barthélemy	Americas	Caribbean
-BM	Bermuda	Americas	Northern America
-BN	Brunei	Asia	Southeast Asia
-BO	Bolivia	Americas	South America
-BQ	Caribbean Netherlands	Americas	Caribbean
-BR	Brazil	Americas	South America
-BS	Bahamas	Americas	Caribbean
-BT	Bhutan	Asia	Southern Asia
-BV	Bouvet Island	Americas	South America
-BW	Botswana	Africa	Southern Africa
-BY	Belarus	Europe	Eastern Europe
-BZ	Belize	Americas	Central America
-CA	Canada	Americas	Northern America
-CC	Cocos (Keeling) Islands	Oceania	Australasia
-CD	Congo - Kinshasa	Africa	Middle Africa
-CF	Central African Republic	Africa	Middle Africa
-CG	Congo - Brazzaville	Africa	Middle Africa
-CH	Switzerland	Europe	Western Europe
-CI	Côte d’Ivoire	Africa	Western Africa
-CK	Cook Islands	Oceania	Polynesia
-CL	Chile	Americas	South America
-CM	Cameroon	Africa	Middle Africa
-CN	China	Asia	Eastern Asia
-CO	Colombia	Americas	South America
-CR	Costa Rica	Americas	Central America
-CU	Cuba	Americas	Caribbean
-CV	Cape Verde	Africa	Western Africa
-CW	Curaçao	Americas	Caribbean
-CX	Christmas Island	Oceania	Australasia
-CY	Cyprus	Asia	Western Asia
-CZ	Czechia	Europe	Eastern Europe
-DE	Germany	Europe	Western Europe
-DJ	Djibouti	Africa	Eastern Africa
-DK	Denmark	Europe	Northern Europe
-DM	Dominica	Americas	Caribbean
-DO	Dominican Republic	Americas	Caribbean
-DZ	Algeria	Africa	Northern Africa
-EC	Ecuador	Americas	South America
-EE	Estonia	Europe	Northern Europe
-EG	Egypt	Africa	Northern Africa
-EH	Western Sahara	Africa	Northern Africa
-ER	Eritrea	Africa	Eastern Africa
-ES	Spain	Europe	Southern Europe
-ET	Ethiopia	Africa	Eastern Africa
-FI	Finland	Europe	Northern Europe
-FJ	Fiji	Oceania	Melanesia
-FK	Falkland Islands	Americas	South America
-FM	Micronesia	Oceania	Micronesian Region
-FO	Faroe Islands	Europe	Northern Europe
-FR	France	Europe	Western Europe
-GA	Gabon	Africa	Middle Africa
-GB	United Kingdom	Europe	Northern Europe
-GD	Grenada	Americas	Caribbean
-GE	Georgia	Asia	Western Asia
-GF	French Guiana	Americas	South America
-GG	Guernsey	Europe	Northern Europe
-GH	Ghana	Africa	Western Africa
-GI	Gibraltar	Europe	Southern Europe
-GL	Greenland	Americas	Northern America
-GM	Gambia	Africa	Western Africa
-GN	Guinea	Africa	Western Africa
-GP	Guadeloupe	Americas	Caribbean
-GQ	Equatorial Guinea	Africa	Middle Africa
-GR	Greece	Europe	Southern Europe
-GS	South Georgia & South Sandwich Islands	Americas	South America
-GT	Guatemala	Americas	Central America
-GU	Guam	Oceania	Micronesian Region
-GW	Guinea-Bissau	Africa	Western Africa
-GY	Guyana	Americas	South America
-HK	Hong Kong SAR China	Asia	Eastern Asia
-HM	Heard Island & McDonald Islands	Oceania	Australasia
-HN	Honduras	Americas	Central America
-HR	Croatia	Europe	Southern Europe
-HT	Haiti	Americas	Caribbean
-HU	Hungary	Europe	Eastern Europe
-ID	Indonesia	Asia	Southeast Asia
-IE	Ireland	Europe	Northern Europe
-IL	Israel	Asia	Western Asia
-IM	Isle of Man	Europe	Northern Europe
-IN	India	Asia	Southern Asia
-IO	British Indian Ocean Territory	Africa	Eastern Africa
-IQ	Iraq	Asia	Western Asia
-IR	Iran	Asia	Southern Asia
-IS	Iceland	Europe	Northern Europe
-IT	Italy	Europe	Southern Europe
-JE	Jersey	Europe	Northern Europe
-JM	Jamaica	Americas	Caribbean
-JO	Jordan	Asia	Western Asia
-JP	Japan	Asia	Eastern Asia
-KE	Kenya	Africa	Eastern Africa
-KG	Kyrgyzstan	Asia	Central Asia
-KH	Cambodia	Asia	Southeast Asia
-KI	Kiribati	Oceania	Micronesian Region
-KM	Comoros	Africa	Eastern Africa
-KN	St. Kitts & Nevis	Americas	Caribbean
-KP	North Korea	Asia	Eastern Asia
-KR	South Korea	Asia	Eastern Asia
-KW	Kuwait	Asia	Western Asia
-KY	Cayman Islands	Americas	Caribbean
-KZ	Kazakhstan	Asia	Central Asia
-LA	Laos	Asia	Southeast Asia
-LB	Lebanon	Asia	Western Asia
-LC	St. Lucia	Americas	Caribbean
-LI	Liechtenstein	Europe	Western Europe
-LK	Sri Lanka	Asia	Southern Asia
-LR	Liberia	Africa	Western Africa
-LS	Lesotho	Africa	Southern Africa
-LT	Lithuania	Europe	Northern Europe
-LU	Luxembourg	Europe	Western Europe
-LV	Latvia	Europe	Northern Europe
-LY	Libya	Africa	Northern Africa
-MA	Morocco	Africa	Northern Africa
-MC	Monaco	Europe	Western Europe
-MD	Moldova	Europe	Eastern Europe
-ME	Montenegro	Europe	Southern Europe
-MF	St. Martin	Americas	Caribbean
-MG	Madagascar	Africa	Eastern Africa
-MH	Marshall Islands	Oceania	Micronesian Region
-MK	North Macedonia	Europe	Southern Europe
-ML	Mali	Africa	Western Africa
-MM	Myanmar (Burma)	Asia	Southeast Asia
-MN	Mongolia	Asia	Eastern Asia
-MO	Macao SAR China	Asia	Eastern Asia
-MP	Northern Mariana Islands	Oceania	Micronesian Region
-MQ	Martinique	Americas	Caribbean
-MR	Mauritania	Africa	Western Africa
-MS	Montserrat	Americas	Caribbean
-MT	Malta	Europe	Southern Europe
-MU	Mauritius	Africa	Eastern Africa
-MV	Maldives	Asia	Southern Asia
-MW	Malawi	Africa	Eastern Africa
-MX	Mexico	Americas	Central America
-MY	Malaysia	Asia	Southeast Asia
-MZ	Mozambique	Africa	Eastern Africa
-NA	Namibia	Africa	Southern Africa
-NC	New Caledonia	Oceania	Melanesia
-NE	Niger	Africa	Western Africa
-NF	Norfolk Island	Oceania	Australasia
-NG	Nigeria	Africa	Western Africa
-NI	Nicaragua	Americas	Central America
-NL	Netherlands	Europe	Western Europe
-NO	Norway	Europe	Northern Europe
-NP	Nepal	Asia	Southern Asia
-NR	Nauru	Oceania	Micronesian Region
-NU	Niue	Oceania	Polynesia
-NZ	New Zealand	Oceania	Australasia
-OM	Oman	Asia	Western Asia
-PA	Panama	Americas	Central America
-PE	Peru	Americas	South America
-PF	French Polynesia	Oceania	Polynesia
-PG	Papua New Guinea	Oceania	Melanesia
-PH	Philippines	Asia	Southeast Asia
-PK	Pakistan	Asia	Southern Asia
-PL	Poland	Europe	Eastern Europe
-PM	St. Pierre & Miquelon	Americas	Northern America
-PN	Pitcairn Islands	Oceania	Polynesia
-PR	Puerto Rico	Americas	Caribbean
-PS	Palestinian Territories	Asia	Western Asia
-PT	Portugal	Europe	Southern Europe
-PW	Palau	Oceania	Micronesian Region
-PY	Paraguay	Americas	South America
-QA	Qatar	Asia	Western Asia
-RE	Réunion	Africa	Eastern Africa
-RO	Romania	Europe	Eastern Europe
-RS	Serbia	Europe	Southern Europe
-RU	Russia	Europe	Eastern Europe
-RW	Rwanda	Africa	Eastern Africa
-SA	Saudi Arabia	Asia	Western Asia
-SB	Solomon Islands	Oceania	Melanesia
-SC	Seychelles	Africa	Eastern Africa
-SD	Sudan	Africa	Northern Africa
-SE	Sweden	Europe	Northern Europe
-SG	Singapore	Asia	Southeast Asia
-SH	St. Helena, Ascension & Tristan da Cunha	Africa	Western Africa
-SI	Slovenia	Europe	Southern Europe
-SJ	Svalbard & Jan Mayen	Europe	Northern Europe
-SK	Slovakia	Europe	Eastern Europe
-SL	Sierra Leone	Africa	Western Africa
-SM	San Marino	Europe	Southern Europe
-SN	Senegal	Africa	Western Africa
-SO	Somalia	Africa	Eastern Africa
-SR	Suriname	Americas	South America
-SS	South Sudan	Africa	Eastern Africa
-ST	São Tomé & Príncipe	Africa	Middle Africa
-SV	El Salvador	Americas	Central America
-SX	Sint Maarten	Americas	Caribbean
-SY	Syria	Asia	Western Asia
-SZ	Eswatini	Africa	Southern Africa
-TC	Turks & Caicos Islands	Americas	Caribbean
-TD	Chad	Africa	Middle Africa
-TF	French Southern and Antarctic Lands	Africa	Eastern Africa
-TG	Togo	Africa	Western Africa
-TH	Thailand	Asia	Southeast Asia
-TJ	Tajikistan	Asia	Central Asia
-TK	Tokelau	Oceania	Polynesia
-TL	Timor-Leste	Asia	Southeast Asia
-TM	Turkmenistan	Asia	Central Asia
-TN	Tunisia	Africa	Northern Africa
-TO	Tonga	Oceania	Polynesia
-TR	Türkiye	Asia	Western Asia
-TT	Trinidad & Tobago	Americas	Caribbean
-TV	Tuvalu	Oceania	Polynesia
-TW	Taiwan	Asia	Eastern Asia
-TZ	Tanzania	Africa	Eastern Africa
-UA	Ukraine	Europe	Eastern Europe
-UG	Uganda	Africa	Eastern Africa
-UM	U.S. Outlying Islands	Oceania	Micronesian Region
-US	United States	Americas	Northern America
-UY	Uruguay	Americas	South America
-UZ	Uzbekistan	Asia	Central Asia
-VA	Vatican City	Europe	Southern Europe
-VC	St. Vincent & Grenadines	Americas	Caribbean
-VE	Venezuela	Americas	South America
-VG	British Virgin Islands	Americas	Caribbean
-VI	U.S. Virgin Islands	Americas	Caribbean
-VN	Vietnam	Asia	Southeast Asia
-VU	Vanuatu	Oceania	Melanesia
-WF	Wallis & Futuna	Oceania	Polynesia
-WS	Samoa	Oceania	Polynesia
-XK	Kosovo	Europe	Southern Europe
-YE	Yemen	Asia	Western Asia
-YT	Mayotte	Africa	Eastern Africa
-ZA	South Africa	Africa	Southern Africa
-ZM	Zambia	Africa	Eastern Africa
-ZW	Zimbabwe	Africa	Eastern Africa
+# code	name	continent	region	cca3	capital	currency_code	languages (Unicode CLDR 49.1 en + GeoNames countryInfo.txt CC BY 4.0)
+AD	Andorra	Europe	Southern Europe	AND	Andorra la Vella	EUR	ca
+AE	United Arab Emirates	Asia	Western Asia	ARE	Abu Dhabi	AED	ar-AE,fa,en,hi,ur
+AF	Afghanistan	Asia	Southern Asia	AFG	Kabul	AFN	fa-AF,ps,uz-AF,tk
+AG	Antigua & Barbuda	Americas	Caribbean	ATG	St. John's	XCD	en-AG
+AI	Anguilla	Americas	Caribbean	AIA	The Valley	XCD	en-AI
+AL	Albania	Europe	Southern Europe	ALB	Tirana	ALL	sq,el
+AM	Armenia	Asia	Western Asia	ARM	Yerevan	AMD	hy
+AO	Angola	Africa	Middle Africa	AGO	Luanda	AOA	pt-AO
+AQ	Antarctica	Oceania	Outlying Oceania	ATA			
+AR	Argentina	Americas	South America	ARG	Buenos Aires	ARS	es-AR,en,it,de,fr,gn
+AS	American Samoa	Oceania	Polynesia	ASM	Pago Pago	USD	en-AS,sm,to
+AT	Austria	Europe	Western Europe	AUT	Vienna	EUR	de-AT,hr,hu,sl
+AU	Australia	Oceania	Australasia	AUS	Canberra	AUD	en-AU
+AW	Aruba	Americas	Caribbean	ABW	Oranjestad	AWG	nl-AW,pap,es,en
+AX	Åland Islands	Europe	Northern Europe	ALA	Mariehamn	EUR	sv-AX
+AZ	Azerbaijan	Asia	Western Asia	AZE	Baku	AZN	az,ru,hy
+BA	Bosnia & Herzegovina	Europe	Southern Europe	BIH	Sarajevo	BAM	bs,hr-BA,sr-BA
+BB	Barbados	Americas	Caribbean	BRB	Bridgetown	BBD	en-BB
+BD	Bangladesh	Asia	Southern Asia	BGD	Dhaka	BDT	bn-BD,en
+BE	Belgium	Europe	Western Europe	BEL	Brussels	EUR	nl-BE,fr-BE,de-BE
+BF	Burkina Faso	Africa	Western Africa	BFA	Ouagadougou	XOF	fr-BF,mos
+BG	Bulgaria	Europe	Eastern Europe	BGR	Sofia	BGN	bg,tr-BG,rom
+BH	Bahrain	Asia	Western Asia	BHR	Manama	BHD	ar-BH,en,fa,ur
+BI	Burundi	Africa	Eastern Africa	BDI	Gitega	BIF	fr-BI,rn
+BJ	Benin	Africa	Western Africa	BEN	Porto-Novo	XOF	fr-BJ
+BL	St. Barthélemy	Americas	Caribbean	BLM	Gustavia	EUR	fr
+BM	Bermuda	Americas	Northern America	BMU	Hamilton	BMD	en-BM,pt
+BN	Brunei	Asia	Southeast Asia	BRN	Bandar Seri Begawan	BND	ms-BN,en-BN
+BO	Bolivia	Americas	South America	BOL	Sucre	BOB	es-BO,qu,ay
+BQ	Caribbean Netherlands	Americas	Caribbean	BES		USD	nl,pap,en
+BR	Brazil	Americas	South America	BRA	Brasilia	BRL	pt-BR,es,en,fr
+BS	Bahamas	Americas	Caribbean	BHS	Nassau	BSD	en-BS
+BT	Bhutan	Asia	Southern Asia	BTN	Thimphu	BTN	dz
+BV	Bouvet Island	Americas	South America	BVT		NOK	
+BW	Botswana	Africa	Southern Africa	BWA	Gaborone	BWP	en-BW,tn-BW
+BY	Belarus	Europe	Eastern Europe	BLR	Minsk	BYN	be,ru
+BZ	Belize	Americas	Central America	BLZ	Belmopan	BZD	en-BZ,es
+CA	Canada	Americas	Northern America	CAN	Ottawa	CAD	en-CA,fr-CA,iu
+CC	Cocos (Keeling) Islands	Oceania	Australasia	CCK	West Island	AUD	ms-CC,en
+CD	Congo - Kinshasa	Africa	Middle Africa	COD	Kinshasa	CDF	fr-CD,ln,ktu,kg,sw,lua
+CF	Central African Republic	Africa	Middle Africa	CAF	Bangui	XAF	fr-CF,sg,ln,kg
+CG	Congo - Brazzaville	Africa	Middle Africa	COG	Brazzaville	XAF	fr-CG,kg,ln-CG
+CH	Switzerland	Europe	Western Europe	CHE	Bern	CHF	de-CH,fr-CH,it-CH,rm
+CI	Côte d’Ivoire	Africa	Western Africa	CIV	Yamoussoukro	XOF	fr-CI
+CK	Cook Islands	Oceania	Polynesia	COK	Avarua	NZD	en-CK,mi
+CL	Chile	Americas	South America	CHL	Santiago	CLP	es-CL
+CM	Cameroon	Africa	Middle Africa	CMR	Yaounde	XAF	en-CM,fr-CM
+CN	China	Asia	Eastern Asia	CHN	Beijing	CNY	zh-CN,yue,wuu,dta,ug,za
+CO	Colombia	Americas	South America	COL	Bogota	COP	es-CO
+CR	Costa Rica	Americas	Central America	CRI	San Jose	CRC	es-CR,en
+CU	Cuba	Americas	Caribbean	CUB	Havana	CUP	es-CU,pap
+CV	Cape Verde	Africa	Western Africa	CPV	Praia	CVE	pt-CV
+CW	Curaçao	Americas	Caribbean	CUW	Willemstad	XCG	nl,pap
+CX	Christmas Island	Oceania	Australasia	CXR	Flying Fish Cove	AUD	en,zh,ms-CX
+CY	Cyprus	Asia	Western Asia	CYP	Nicosia	EUR	el-CY,tr-CY,en
+CZ	Czechia	Europe	Eastern Europe	CZE	Prague	CZK	cs,sk
+DE	Germany	Europe	Western Europe	DEU	Berlin	EUR	de
+DJ	Djibouti	Africa	Eastern Africa	DJI	Djibouti	DJF	fr-DJ,ar,so-DJ,aa
+DK	Denmark	Europe	Northern Europe	DNK	Copenhagen	DKK	da-DK,en,fo,de-DK
+DM	Dominica	Americas	Caribbean	DMA	Roseau	XCD	en-DM
+DO	Dominican Republic	Americas	Caribbean	DOM	Santo Domingo	DOP	es-DO
+DZ	Algeria	Africa	Northern Africa	DZA	Algiers	DZD	ar-DZ
+EC	Ecuador	Americas	South America	ECU	Quito	USD	es-EC
+EE	Estonia	Europe	Northern Europe	EST	Tallinn	EUR	et,ru
+EG	Egypt	Africa	Northern Africa	EGY	Cairo	EGP	ar-EG,en,fr
+EH	Western Sahara	Africa	Northern Africa	ESH	El-Aaiun	MAD	ar,mey
+ER	Eritrea	Africa	Eastern Africa	ERI	Asmara	ERN	aa-ER,ar,tig,kun,ti-ER
+ES	Spain	Europe	Southern Europe	ESP	Madrid	EUR	es-ES,ca,gl,eu,oc
+ET	Ethiopia	Africa	Eastern Africa	ETH	Addis Ababa	ETB	am,en-ET,om-ET,ti-ET,so-ET,sid
+FI	Finland	Europe	Northern Europe	FIN	Helsinki	EUR	fi-FI,sv-FI,smn
+FJ	Fiji	Oceania	Melanesia	FJI	Suva	FJD	en-FJ,fj
+FK	Falkland Islands	Americas	South America	FLK	Stanley	FKP	en-FK
+FM	Micronesia	Oceania	Micronesian Region	FSM	Palikir	USD	en-FM,chk,pon,yap,kos,uli,woe,nkr,kpg
+FO	Faroe Islands	Europe	Northern Europe	FRO	Torshavn	DKK	fo,da-FO
+FR	France	Europe	Western Europe	FRA	Paris	EUR	fr-FR,frp,br,co,ca,eu,oc
+GA	Gabon	Africa	Middle Africa	GAB	Libreville	XAF	fr-GA
+GB	United Kingdom	Europe	Northern Europe	GBR	London	GBP	en-GB,cy-GB,gd
+GD	Grenada	Americas	Caribbean	GRD	St. George's	XCD	en-GD
+GE	Georgia	Asia	Western Asia	GEO	Tbilisi	GEL	ka,ru,hy,az
+GF	French Guiana	Americas	South America	GUF	Cayenne	EUR	fr-GF
+GG	Guernsey	Europe	Northern Europe	GGY	St Peter Port	GBP	en,nrf
+GH	Ghana	Africa	Western Africa	GHA	Accra	GHS	en-GH,ak,ee,tw
+GI	Gibraltar	Europe	Southern Europe	GIB	Gibraltar	GIP	en-GI,es,it,pt
+GL	Greenland	Americas	Northern America	GRL	Nuuk	DKK	kl,da-GL,en
+GM	Gambia	Africa	Western Africa	GMB	Banjul	GMD	en-GM,mnk,wof,wo,ff
+GN	Guinea	Africa	Western Africa	GIN	Conakry	GNF	fr-GN
+GP	Guadeloupe	Americas	Caribbean	GLP	Basse-Terre	EUR	fr-GP
+GQ	Equatorial Guinea	Africa	Middle Africa	GNQ	Ciudad de la Paz	XAF	es-GQ,fr,pt
+GR	Greece	Europe	Southern Europe	GRC	Athens	EUR	el-GR,en,fr
+GS	South Georgia & South Sandwich Islands	Americas	South America	SGS	Grytviken	GBP	en
+GT	Guatemala	Americas	Central America	GTM	Guatemala City	GTQ	es-GT
+GU	Guam	Oceania	Micronesian Region	GUM	Hagatna	USD	en-GU,ch-GU
+GW	Guinea-Bissau	Africa	Western Africa	GNB	Bissau	XOF	pt-GW,pov
+GY	Guyana	Americas	South America	GUY	Georgetown	GYD	en-GY
+HK	Hong Kong SAR China	Asia	Eastern Asia	HKG	Hong Kong	HKD	zh-HK,yue,zh,en
+HM	Heard Island & McDonald Islands	Oceania	Australasia	HMD		AUD	
+HN	Honduras	Americas	Central America	HND	Tegucigalpa	HNL	es-HN,cab,miq
+HR	Croatia	Europe	Southern Europe	HRV	Zagreb	EUR	hr-HR,sr
+HT	Haiti	Americas	Caribbean	HTI	Port-au-Prince	HTG	ht,fr-HT
+HU	Hungary	Europe	Eastern Europe	HUN	Budapest	HUF	hu-HU
+ID	Indonesia	Asia	Southeast Asia	IDN	Jakarta	IDR	id,en,nl,jv
+IE	Ireland	Europe	Northern Europe	IRL	Dublin	EUR	en-IE,ga-IE
+IL	Israel	Asia	Western Asia	ISR	Jerusalem	ILS	he,ar-IL,en-IL
+IM	Isle of Man	Europe	Northern Europe	IMN	Douglas	GBP	en,gv
+IN	India	Asia	Southern Asia	IND	New Delhi	INR	en-IN,hi,bn,te,mr,ta,ur,gu,kn,ml,or,pa,as,bh,sat,ks,ne,sd,kok,doi,mni,sit,sa,fr,lus,inc
+IO	British Indian Ocean Territory	Africa	Eastern Africa	IOT	Diego Garcia	USD	en-IO
+IQ	Iraq	Asia	Western Asia	IRQ	Baghdad	IQD	ar-IQ,ku,hy
+IR	Iran	Asia	Southern Asia	IRN	Tehran	IRR	fa-IR,ku
+IS	Iceland	Europe	Northern Europe	ISL	Reykjavik	ISK	is,en,de,da,sv,no
+IT	Italy	Europe	Southern Europe	ITA	Rome	EUR	it-IT,de-IT,fr-IT,sc,ca,co,sl
+JE	Jersey	Europe	Northern Europe	JEY	Saint Helier	GBP	en,fr,nrf
+JM	Jamaica	Americas	Caribbean	JAM	Kingston	JMD	en-JM
+JO	Jordan	Asia	Western Asia	JOR	Amman	JOD	ar-JO,en
+JP	Japan	Asia	Eastern Asia	JPN	Tokyo	JPY	ja
+KE	Kenya	Africa	Eastern Africa	KEN	Nairobi	KES	en-KE,sw-KE
+KG	Kyrgyzstan	Asia	Central Asia	KGZ	Bishkek	KGS	ky,uz,ru
+KH	Cambodia	Asia	Southeast Asia	KHM	Phnom Penh	KHR	km,fr,en
+KI	Kiribati	Oceania	Micronesian Region	KIR	Tarawa	AUD	en-KI,gil
+KM	Comoros	Africa	Eastern Africa	COM	Moroni	KMF	ar,fr-KM
+KN	St. Kitts & Nevis	Americas	Caribbean	KNA	Basseterre	XCD	en-KN
+KP	North Korea	Asia	Eastern Asia	PRK	Pyongyang	KPW	ko-KP
+KR	South Korea	Asia	Eastern Asia	KOR	Seoul	KRW	ko-KR,en
+KW	Kuwait	Asia	Western Asia	KWT	Kuwait City	KWD	ar-KW,en
+KY	Cayman Islands	Americas	Caribbean	CYM	George Town	KYD	en-KY
+KZ	Kazakhstan	Asia	Central Asia	KAZ	Nur-Sultan	KZT	kk,ru
+LA	Laos	Asia	Southeast Asia	LAO	Vientiane	LAK	lo,fr,en
+LB	Lebanon	Asia	Western Asia	LBN	Beirut	LBP	ar-LB,fr-LB,en,hy
+LC	St. Lucia	Americas	Caribbean	LCA	Castries	XCD	en-LC
+LI	Liechtenstein	Europe	Western Europe	LIE	Vaduz	CHF	de-LI
+LK	Sri Lanka	Asia	Southern Asia	LKA	Colombo	LKR	si,ta,en
+LR	Liberia	Africa	Western Africa	LBR	Monrovia	LRD	en-LR
+LS	Lesotho	Africa	Southern Africa	LSO	Maseru	LSL	en-LS,st,zu,xh
+LT	Lithuania	Europe	Northern Europe	LTU	Vilnius	EUR	lt,ru,pl
+LU	Luxembourg	Europe	Western Europe	LUX	Luxembourg	EUR	lb,de-LU,fr-LU
+LV	Latvia	Europe	Northern Europe	LVA	Riga	EUR	lv,ru,lt
+LY	Libya	Africa	Northern Africa	LBY	Tripoli	LYD	ar-LY,it,en
+MA	Morocco	Africa	Northern Africa	MAR	Rabat	MAD	ar-MA,ber,fr
+MC	Monaco	Europe	Western Europe	MCO	Monaco	EUR	fr-MC,en,it
+MD	Moldova	Europe	Eastern Europe	MDA	Chisinau	MDL	ro,ru,gag,tr
+ME	Montenegro	Europe	Southern Europe	MNE	Podgorica	EUR	sr,hu,bs,sq,hr,rom
+MF	St. Martin	Americas	Caribbean	MAF	Marigot	EUR	fr
+MG	Madagascar	Africa	Eastern Africa	MDG	Antananarivo	MGA	fr-MG,mg
+MH	Marshall Islands	Oceania	Micronesian Region	MHL	Majuro	USD	mh,en-MH
+MK	North Macedonia	Europe	Southern Europe	MKD	Skopje	MKD	mk,sq,tr,rmm,sr
+ML	Mali	Africa	Western Africa	MLI	Bamako	XOF	fr-ML,bm
+MM	Myanmar (Burma)	Asia	Southeast Asia	MMR	Nay Pyi Taw	MMK	my
+MN	Mongolia	Asia	Eastern Asia	MNG	Ulaanbaatar	MNT	mn,ru
+MO	Macao SAR China	Asia	Eastern Asia	MAC	Macao	MOP	zh,zh-MO,pt
+MP	Northern Mariana Islands	Oceania	Micronesian Region	MNP	Saipan	USD	fil,tl,zh,ch-MP,en-MP
+MQ	Martinique	Americas	Caribbean	MTQ	Fort-de-France	EUR	fr-MQ
+MR	Mauritania	Africa	Western Africa	MRT	Nouakchott	MRU	ar-MR,fuc,snk,fr,mey,wo
+MS	Montserrat	Americas	Caribbean	MSR	Plymouth	XCD	en-MS
+MT	Malta	Europe	Southern Europe	MLT	Valletta	EUR	mt,en-MT
+MU	Mauritius	Africa	Eastern Africa	MUS	Port Louis	MUR	en-MU,bho,fr
+MV	Maldives	Asia	Southern Asia	MDV	Male	MVR	dv,en
+MW	Malawi	Africa	Eastern Africa	MWI	Lilongwe	MWK	ny,yao,tum,swk
+MX	Mexico	Americas	Central America	MEX	Mexico City	MXN	es-MX
+MY	Malaysia	Asia	Southeast Asia	MYS	Kuala Lumpur	MYR	ms-MY,en,zh,ta,te,ml,pa,th
+MZ	Mozambique	Africa	Eastern Africa	MOZ	Maputo	MZN	pt-MZ,vmw
+NA	Namibia	Africa	Southern Africa	NAM	Windhoek	NAD	en-NA,af,de,hz,naq
+NC	New Caledonia	Oceania	Melanesia	NCL	Noumea	XPF	fr-NC
+NE	Niger	Africa	Western Africa	NER	Niamey	XOF	fr-NE,ha,kr,dje
+NF	Norfolk Island	Oceania	Australasia	NFK	Kingston	AUD	en-NF
+NG	Nigeria	Africa	Western Africa	NGA	Abuja	NGN	en-NG,ha,yo,ig,ff
+NI	Nicaragua	Americas	Central America	NIC	Managua	NIO	es-NI,en
+NL	Netherlands	Europe	Western Europe	NLD	Amsterdam	EUR	nl-NL,fy-NL
+NO	Norway	Europe	Northern Europe	NOR	Oslo	NOK	no,nb,nn,se,fi
+NP	Nepal	Asia	Southern Asia	NPL	Kathmandu	NPR	ne,en
+NR	Nauru	Oceania	Micronesian Region	NRU	Yaren	AUD	na,en-NR
+NU	Niue	Oceania	Polynesia	NIU	Alofi	NZD	niu,en-NU
+NZ	New Zealand	Oceania	Australasia	NZL	Wellington	NZD	en-NZ,mi
+OM	Oman	Asia	Western Asia	OMN	Muscat	OMR	ar-OM,en,bal,ur
+PA	Panama	Americas	Central America	PAN	Panama City	PAB	es-PA,en
+PE	Peru	Americas	South America	PER	Lima	PEN	es-PE,qu,ay
+PF	French Polynesia	Oceania	Polynesia	PYF	Papeete	XPF	fr-PF,ty
+PG	Papua New Guinea	Oceania	Melanesia	PNG	Port Moresby	PGK	en-PG,ho,meu,tpi
+PH	Philippines	Asia	Southeast Asia	PHL	Manila	PHP	tl,en-PH,fil,ceb,ilo,hil,war,pam,bik,bcl,pag,mrw,tsg,mdh,cbk,krj,sgd,msb,akl,ibg,yka,mta,abx
+PK	Pakistan	Asia	Southern Asia	PAK	Islamabad	PKR	ur-PK,en-PK,pa,sd,ps,brh
+PL	Poland	Europe	Eastern Europe	POL	Warsaw	PLN	pl
+PM	St. Pierre & Miquelon	Americas	Northern America	SPM	Saint-Pierre	EUR	fr-PM
+PN	Pitcairn Islands	Oceania	Polynesia	PCN	Adamstown	NZD	en-PN
+PR	Puerto Rico	Americas	Caribbean	PRI	San Juan	USD	en-PR,es-PR
+PS	Palestinian Territories	Asia	Western Asia	PSE	East Jerusalem	ILS	ar-PS
+PT	Portugal	Europe	Southern Europe	PRT	Lisbon	EUR	pt-PT,mwl
+PW	Palau	Oceania	Micronesian Region	PLW	Melekeok	USD	pau,sov,en-PW,tox,ja,fil,zh
+PY	Paraguay	Americas	South America	PRY	Asuncion	PYG	es-PY,gn
+QA	Qatar	Asia	Western Asia	QAT	Doha	QAR	ar-QA,es
+RE	Réunion	Africa	Eastern Africa	REU	Saint-Denis	EUR	fr-RE
+RO	Romania	Europe	Eastern Europe	ROU	Bucharest	RON	ro,hu,rom
+RS	Serbia	Europe	Southern Europe	SRB	Belgrade	RSD	sr,hu,bs,rom
+RU	Russia	Europe	Eastern Europe	RUS	Moscow	RUB	ru,tt,xal,cau,ady,kv,ce,tyv,cv,udm,tut,mns,bua,myv,mdf,chm,ba,inh,kbd,krc,av,sah,nog
+RW	Rwanda	Africa	Eastern Africa	RWA	Kigali	RWF	rw,en-RW,fr-RW,sw
+SA	Saudi Arabia	Asia	Western Asia	SAU	Riyadh	SAR	ar-SA
+SB	Solomon Islands	Oceania	Melanesia	SLB	Honiara	SBD	en-SB,tpi
+SC	Seychelles	Africa	Eastern Africa	SYC	Victoria	SCR	en-SC,fr-SC
+SD	Sudan	Africa	Northern Africa	SDN	Khartoum	SDG	ar-SD,en,fia
+SE	Sweden	Europe	Northern Europe	SWE	Stockholm	SEK	sv-SE,se,sma,fi-SE
+SG	Singapore	Asia	Southeast Asia	SGP	Singapore	SGD	cmn,en-SG,ms-SG,ta-SG,zh-SG
+SH	St. Helena, Ascension & Tristan da Cunha	Africa	Western Africa	SHN	Jamestown	SHP	en-SH
+SI	Slovenia	Europe	Southern Europe	SVN	Ljubljana	EUR	sl,sh
+SJ	Svalbard & Jan Mayen	Europe	Northern Europe	SJM	Longyearbyen	NOK	no,ru
+SK	Slovakia	Europe	Eastern Europe	SVK	Bratislava	EUR	sk,hu
+SL	Sierra Leone	Africa	Western Africa	SLE	Freetown	SLE	en-SL,men,tem
+SM	San Marino	Europe	Southern Europe	SMR	San Marino	EUR	it-SM
+SN	Senegal	Africa	Western Africa	SEN	Dakar	XOF	fr-SN,wo,fuc,mnk
+SO	Somalia	Africa	Eastern Africa	SOM	Mogadishu	SOS	so-SO,ar-SO,it,en-SO
+SR	Suriname	Americas	South America	SUR	Paramaribo	SRD	nl-SR,en,srn,hns,jv
+SS	South Sudan	Africa	Eastern Africa	SSD	Juba	SSP	en
+ST	São Tomé & Príncipe	Africa	Middle Africa	STP	Sao Tome	STN	pt-ST
+SV	El Salvador	Americas	Central America	SLV	San Salvador	USD	es-SV
+SX	Sint Maarten	Americas	Caribbean	SXM	Philipsburg	XCG	nl,en
+SY	Syria	Asia	Western Asia	SYR	Damascus	SYP	ar-SY,ku,hy,arc,fr,en
+SZ	Eswatini	Africa	Southern Africa	SWZ	Mbabane	SZL	en-SZ,ss-SZ
+TC	Turks & Caicos Islands	Americas	Caribbean	TCA	Cockburn Town	USD	en-TC
+TD	Chad	Africa	Middle Africa	TCD	N'Djamena	XAF	fr-TD,ar-TD,sre
+TF	French Southern and Antarctic Lands	Africa	Eastern Africa	ATF	Port-aux-Francais	EUR	fr
+TG	Togo	Africa	Western Africa	TGO	Lome	XOF	fr-TG,ee,hna,kbp,dag,ha
+TH	Thailand	Asia	Southeast Asia	THA	Bangkok	THB	th,en
+TJ	Tajikistan	Asia	Central Asia	TJK	Dushanbe	TJS	tg,ru
+TK	Tokelau	Oceania	Polynesia	TKL		NZD	tkl,en-TK
+TL	Timor-Leste	Asia	Southeast Asia	TLS	Dili	USD	tet,pt-TL,id,en
+TM	Turkmenistan	Asia	Central Asia	TKM	Ashgabat	TMT	tk,ru,uz
+TN	Tunisia	Africa	Northern Africa	TUN	Tunis	TND	ar-TN,fr
+TO	Tonga	Oceania	Polynesia	TON	Nuku'alofa	TOP	to,en-TO
+TR	Türkiye	Asia	Western Asia	TUR	Ankara	TRY	tr-TR,ku,diq,az,av
+TT	Trinidad & Tobago	Americas	Caribbean	TTO	Port of Spain	TTD	en-TT,hns,fr,es,zh
+TV	Tuvalu	Oceania	Polynesia	TUV	Funafuti	AUD	tvl,en,sm,gil
+TW	Taiwan	Asia	Eastern Asia	TWN	Taipei	TWD	zh-TW,zh,nan,hak
+TZ	Tanzania	Africa	Eastern Africa	TZA	Dodoma	TZS	sw-TZ,en,ar
+UA	Ukraine	Europe	Eastern Europe	UKR	Kyiv	UAH	uk,ru-UA,rom,pl,hu
+UG	Uganda	Africa	Eastern Africa	UGA	Kampala	UGX	en-UG,lg,sw,ar
+UM	U.S. Outlying Islands	Oceania	Micronesian Region	UMI		USD	en-UM
+US	United States	Americas	Northern America	USA	Washington	USD	en-US,es-US,haw,fr
+UY	Uruguay	Americas	South America	URY	Montevideo	UYU	es-UY
+UZ	Uzbekistan	Asia	Central Asia	UZB	Tashkent	UZS	uz,ru,tg
+VA	Vatican City	Europe	Southern Europe	VAT	Vatican City	EUR	la,it,fr
+VC	St. Vincent & Grenadines	Americas	Caribbean	VCT	Kingstown	XCD	en-VC,fr
+VE	Venezuela	Americas	South America	VEN	Caracas	VES	es-VE
+VG	British Virgin Islands	Americas	Caribbean	VGB	Road Town	USD	en-VG
+VI	U.S. Virgin Islands	Americas	Caribbean	VIR	Charlotte Amalie	USD	en-VI
+VN	Vietnam	Asia	Southeast Asia	VNM	Hanoi	VND	vi,en,fr,zh,km
+VU	Vanuatu	Oceania	Melanesia	VUT	Port Vila	VUV	bi,en-VU,fr-VU
+WF	Wallis & Futuna	Oceania	Polynesia	WLF	Mata Utu	XPF	wls,fud,fr-WF
+WS	Samoa	Oceania	Polynesia	WSM	Apia	WST	sm,en-WS
+XK	Kosovo	Europe	Southern Europe	XKX	Pristina	EUR	sq,sr
+YE	Yemen	Asia	Western Asia	YEM	Sanaa	YER	ar-YE
+YT	Mayotte	Africa	Eastern Africa	MYT	Mamoudzou	EUR	fr-YT
+ZA	South Africa	Africa	Southern Africa	ZAF	Pretoria	ZAR	zu,xh,af,nso,en-ZA,tn,st,ts,ss,ve,nr
+ZM	Zambia	Africa	Eastern Africa	ZMB	Lusaka	ZMW	en-ZM,bem,loz,lun,lue,ny,toi
+ZW	Zimbabwe	Africa	Eastern Africa	ZWE	Harare	ZWG	en-ZW,sn,nr,nd

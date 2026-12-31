@@ -977,3 +977,83 @@ fn extensions_keep_schema_v1_and_example_config() -> Result<()> {
     assert!(parsed.writeback.weather);
     Ok(())
 }
+
+// country-details-offline AC-3: country_flag writeback writes Xmp.photoshop.Cca3 and Xmp.photoshop.Capital losslessly across JPEG, PNG and WebP
+#[test]
+fn country_flag_writeback_writes_cca3_and_capital() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let photo = root.join("munich.jpg");
+    fs::write(&photo, munich_jpeg(None)?)?;
+
+    let settings = Settings {
+        offline: true,
+        no_redact: true,
+        sizes: vec![16],
+        thumbnail_format: ThumbnailFormat::Jpeg,
+        writeback: WritebackConfig {
+            enabled: true,
+            country_flag: true,
+            ..WritebackConfig::default()
+        },
+        ..Settings::default()
+    };
+    let services = Services {
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
+        timezone: None,
+        description: None,
+    };
+    run_with(root, &settings, &mut |_: &PhotoOutcome| {}, &services)?;
+
+    let text = String::from_utf8_lossy(&fs::read(&photo)?).into_owned();
+    assert!(text.contains("<photoshop:Cca3>DEU</photoshop:Cca3>"));
+    assert!(text.contains("<photoshop:Capital>Berlin</photoshop:Capital>"));
+
+    // PNG and WebP receive Cca3 + Capital, and absent Capital (e.g. AQ) emits no empty tag.
+    let patch_aq = MetadataPatch {
+        country_code: Some("AQ".to_owned()),
+        cca3: Some("ATA".to_owned()),
+        capital: None,
+        ..MetadataPatch::default()
+    };
+    for (fixture, fmt) in [
+        ("formats/apollo11.png", ImageFormat::Png),
+        ("formats/apollo11.webp", ImageFormat::Webp),
+    ] {
+        let orig = fs::read(fixture_path(fixture))?;
+        let before = image::load_from_memory(&orig)?.to_rgb8();
+        let patched = writeback::inject_bytes(
+            fmt,
+            &orig,
+            before.width(),
+            before.height(),
+            &patch_aq,
+            false,
+        )?;
+        let after = image::load_from_memory(&patched)?.to_rgb8();
+        assert_eq!(before.as_raw(), after.as_raw());
+        let raw = String::from_utf8_lossy(&patched);
+        assert!(raw.contains("<photoshop:Cca3>ATA</photoshop:Cca3>"));
+        assert!(!raw.contains("photoshop:Capital"));
+    }
+
+    // With country_flag = false, neither Cca3 nor Capital is written.
+    let dir_off = tempdir()?;
+    let photo_off = dir_off.path().join("off.jpg");
+    fs::write(&photo_off, munich_jpeg(None)?)?;
+    let mut settings_off = settings.clone();
+    settings_off.writeback.country_flag = false;
+    run_with(
+        dir_off.path(),
+        &settings_off,
+        &mut |_: &PhotoOutcome| {},
+        &services,
+    )?;
+    let raw_off = String::from_utf8_lossy(&fs::read(&photo_off)?).into_owned();
+    assert!(!raw_off.contains("photoshop:Cca3"));
+    assert!(!raw_off.contains("photoshop:Capital"));
+    Ok(())
+}

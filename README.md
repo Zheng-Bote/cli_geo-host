@@ -232,7 +232,8 @@ Original zurück:
   - `address`: Land, Region, Ort (englisch und lokal) sowie zusammengesetzte Adressen
     (`Xmp.dc.AddressEnglish`, `Xmp.dc.AddressLocal`)
   - `timezone`: bekannte IANA-Zeitzone nach `Xmp.photoshop.Timezone`
-  - `country_flag`: Kontinent, Ländercode und Flaggen-Emoji
+  - `country_flag`: Kontinent, Ländercodes (`Xmp.photoshop.Cca2`, `Xmp.photoshop.Cca3`),
+    Hauptstadt (`Xmp.photoshop.Capital`) und Flaggen-Emoji
   - `keywords`: Schlagwörter aus `ai-tagging` (`dc:subject` und bei JPEG IPTC `Keywords`)
   - `description`: Bildbeschreibung (VLM oder EXIF/IPTC) nach `Xmp.dc.description` und
     bei JPEG IPTC `Caption-Abstract`, sodass ein Folgelauf sie direkt aus den Metadaten liest
@@ -276,6 +277,9 @@ Metadaten auch:
   oder – bei `--describe` bzw. `[description].enabled = true` – lokal per oMLX
   (`source: "omlx"`) bzw. Ollama (`source: "ollama"`) generierte Beschreibung mit
   Modellnamen; `description.status` ist `found`, `none` oder `undetermined`.
+- `country`: Ländercode (`code`, `cca3`), Name, Flaggen-Emoji, Kontinent, Weltregion,
+  Hauptstadt (`capital`), Währungscode (`currency_code`) und Sprachen (`languages`)
+  vollständig offline aus Unicode CLDR 49.1 und GeoNames `countryInfo.txt`.
 - `location.place`: neben `country`/`region`/`city` und `local_*` nun auch die
   zusammengesetzten Adressen `address_english` und `address_local`.
 - `text`: die im Bild mit ausreichender Sicherheit erkannten Texte, bereinigt wie die
@@ -367,6 +371,7 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
 - [PRD — Generierung fehlender Bildbeschreibungen per oMLX und Ollama](docs/prd/photo-description.md) | [Tech Spec — Generierung fehlender Bildbeschreibungen per oMLX und Ollama](docs/design/photo-description.md)
 - [PRD — Sättigungsfreies CLIP-FP16-Modell](docs/prd/clip-fp16-model.md)
 - [PRD — Metadaten-Vervollständigung und Writeback-Korrekturen](docs/prd/metadata-writeback-extensions.md) | [Tech Spec — Metadaten-Vervollständigung und Writeback-Korrekturen](docs/design/metadata-writeback-extensions.md)
+- [PRD — Erweiterte Offline-Länderdaten](docs/prd/country-details-offline.md) | [Tech Spec — Erweiterte Offline-Länderdaten](docs/design/country-details-offline.md)
 - Architekturentscheidungen: [ADR 0001](docs/adr/0001-image-codecs.md),
   [ADR 0002](docs/adr/0002-offline-geodata.md),
   [ADR 0003](docs/adr/0003-geocoding-service.md),
@@ -383,5 +388,6 @@ Herkunft, Versionen und Lizenzen aller Daten nennt [`NOTICE`](NOTICE).
   [ADR 0014](docs/adr/0014-original-metadata-writeback.md),
   [ADR 0015](docs/adr/0015-local-vlm-photo-description.md),
   [ADR 0016](docs/adr/0016-clip-fp16-model.md),
-  [ADR 0017](docs/adr/0017-metadata-writeback-extensions.md)
+  [ADR 0017](docs/adr/0017-metadata-writeback-extensions.md),
+  [ADR 0018](docs/adr/0018-country-details-offline.md)
 - [AGENTS.md](AGENTS.md)
