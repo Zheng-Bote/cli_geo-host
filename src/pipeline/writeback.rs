@@ -81,6 +81,8 @@ pub struct MetadataPatch {
     pub address_english: Option<String>,
     pub address_local: Option<String>,
     pub continent: Option<String>,
+    pub cca3: Option<String>,
+    pub capital: Option<String>,
     pub flag_unicode: Option<String>,
     pub timezone: Option<String>,
     pub keywords: Vec<String>,
@@ -137,6 +139,8 @@ impl MetadataPatch {
 
         if cfg.country_flag && country.status == Status::Found {
             patch.continent = country.continent.clone();
+            patch.cca3 = country.cca3.clone();
+            patch.capital = country.capital.clone();
             patch.flag_unicode = country.flag_emoji.clone();
             if patch.country_code.is_none() {
                 patch.country_code = country.code.clone();
@@ -231,6 +235,8 @@ impl MetadataPatch {
             && self.address_english.is_none()
             && self.address_local.is_none()
             && self.continent.is_none()
+            && self.cca3.is_none()
+            && self.capital.is_none()
             && self.flag_unicode.is_none()
             && self.timezone.is_none()
             && self.keywords.is_empty()
@@ -291,6 +297,13 @@ impl MetadataPatch {
                 "photoshop",
                 "Cca2",
                 self.country_code.as_deref(),
+            ),
+            (NS_PHOTOSHOP, "photoshop", "Cca3", self.cca3.as_deref()),
+            (
+                NS_PHOTOSHOP,
+                "photoshop",
+                "Capital",
+                self.capital.as_deref(),
             ),
             (
                 NS_PHOTOSHOP,

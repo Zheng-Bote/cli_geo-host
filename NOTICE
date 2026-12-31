@@ -9,9 +9,12 @@ Third-party data embedded in the program:
   admin1CodesASCII, admin2Codes, countryInfo and alternateNamesV2 dumps of 2026-11-27, licensed
   under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The data was converted into a
   compact binary format; city sections (PPLX) were dropped and names were selected.
-- Unicode CLDR 49.1 (https://cldr.unicode.org/), data/countries.tsv, Copyright (c) 1991-2026
-  Unicode, Inc., licensed under the Unicode License v3
-  (https://www.unicode.org/license.txt). Region names and groupings were extracted.
+- Unicode CLDR 49.1 (https://cldr.unicode.org/) and GeoNames countryInfo.txt
+  (https://www.geonames.org/, CC BY 4.0), data/countries.tsv: Unicode CLDR
+  Copyright (c) 1991-2026 Unicode, Inc., licensed under the Unicode License v3
+  (https://www.unicode.org/license.txt); region names and groupings from CLDR were
+  combined with ISO alpha-3 codes (cca3), capitals, currency codes and languages
+  from GeoNames countryInfo.txt (ADR 0002 and ADR 0018).
 - Tag term vectors (data/labels/): 278 English terms with their text vectors,
   computed with OpenAI CLIP ViT-B/32, Copyright (c) 2021 OpenAI, MIT License
   (data/labels/LICENSE-CLIP). The model itself is not part of the delivery;
