@@ -28,11 +28,11 @@
   `Caption-Abstract`), Copyright (`--copyright` / `[copyright].notice` nach EXIF
   `0x8298`, IPTC `2:116`, XMP `dc:rights` & `plus:CopyrightOwner`) sowie Wetterdaten
   (`Xmp.weather.*`) verlustfrei und atomar in reinem Rust ins Original zurück (JPEG,
-  PNG, WebP); XMP-Merging arbeitet streng namespace-genau; ohne Opt-in bleiben Originale
-  bytegleich.
+  PNG, WebP und HEIF/HEIC); XMP-Merging arbeitet streng namespace-genau; ohne Opt-in
+  bleiben Originale bytegleich.
 - Ergänzt `copyright` sowie `location.place.address_english` und `address_local` additiv
-  im JSON (`schema_version = 1`), liest XMP auch aus PNG und WebP und behebt die
-  Fehlerkennung von `rdf:Description` als `dc:description`.
+  im JSON (`schema_version = 1`), liest XMP auch aus PNG, WebP und HEIF/HEIC und behebt
+  die Fehlerkennung von `rdf:Description` als `dc:description`.
 - Generiert auf ausdrücklichen Opt-in (`--describe` oder `[description].enabled = true`)
   fehlende Bildbeschreibungen über einen lokalen Vision-Language-Model-Server —
   standardmäßig **oMLX** unter macOS (`http://127.0.0.1:8000`) und **Ollama** sonst
@@ -97,9 +97,9 @@
 - Das Wetter ist nur mit bekannter Zeitzone bestimmbar (EXIF/XMP, `--timezone` oder
   `[timezone].enabled = true`); der kostenlose Zugang von Open-Meteo ist nur für nicht
   kommerzielle Nutzung erlaubt.
-- IPTC und XMP werden nur aus JPEG gelesen; verlustfreies Metadaten-Writeback
-  unterstützt JPEG (XMP + IPTC), PNG (XMP) und WebP (XMP), nicht TIFF, BMP, HEIC/HEIF
-  oder AVIF.
+- IPTC wird nur aus JPEG gelesen (XMP aus JPEG, PNG, WebP und HEIF/HEIC); verlustfreies
+  Metadaten-Writeback unterstützt JPEG (EXIF + XMP + IPTC), PNG (eXIf + XMP), WebP
+  (EXIF + XMP) und HEIF/HEIC (ISOBMFF EXIF + XMP), nicht TIFF, BMP oder AVIF.
 - Bildbeschreibungen per `--describe` erfordern einen laufenden lokalen oMLX- oder
   Ollama-Server (bzw. einen konfigurierten HTTPS-Endpunkt) und ein geladenes
   Vision-Modell.

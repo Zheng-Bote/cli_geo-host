@@ -87,7 +87,7 @@ notice = ""
 
 [writeback]
 # Optionales, verlustfreies Zurückschreiben ermittelter Metadaten ins Originalfoto (Opt-in, Standard: false).
-# Unterstützt JPEG (EXIF + XMP + IPTC), PNG (eXIf + XMP iTXt) und WebP (RIFF EXIF + XMP);
+# Unterstützt JPEG (EXIF + XMP + IPTC), PNG (eXIf + XMP iTXt), WebP (RIFF EXIF + XMP) und HEIF/HEIC (ISOBMFF EXIF + XMP);
 # überschreibbar per `--write-original` und `--write-overwrite`.
 enabled = false
 # Adressdaten (englisch + lokal) schreiben.

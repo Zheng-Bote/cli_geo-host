@@ -1057,3 +1057,288 @@ fn country_flag_writeback_writes_cca3_and_capital() -> Result<()> {
     assert!(!raw_off.contains("photoshop:Capital"));
     Ok(())
 }
+
+// heif-xmp-writeback AC-1: metadata extracts XMP from HEIF/HEIC ISOBMFF mime item and applies privacy cleanup
+#[test]
+fn heic_reads_xmp_and_applies_cleanup() -> Result<()> {
+    let orig = fs::read(fixture_path("formats/apollo11.heic"))?;
+    let patch = MetadataPatch {
+        city: Some("Munich".to_owned()),
+        country: Some("Germany".to_owned()),
+        address_english: Some("Munich, Bavaria, Germany".to_owned()),
+        description: Some("Historische Aufnahme".to_owned()),
+        copyright: Some("© 2026 HEIC Rights".to_owned()),
+        ..MetadataPatch::default()
+    };
+    let with_xmp = writeback::inject_bytes(ImageFormat::Heic, &orig, 640, 503, &patch, true)?;
+
+    let mut doc = flagged_thumbs::model::Document::new(
+        "apollo11.heic".to_owned(),
+        with_xmp,
+        None,
+        Settings::default(),
+    );
+    let ctx = StageContext {
+        settings: &Settings::default(),
+        places: None,
+        timezone: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
+    };
+    Metadata.run(&mut doc, &ctx)?;
+    assert_eq!(
+        doc.description().text.as_deref(),
+        Some("Historische Aufnahme")
+    );
+    assert_eq!(doc.description().source.as_deref(), Some("metadata"));
+    assert_eq!(doc.copyright().text.as_deref(), Some("© 2026 HEIC Rights"));
+    assert_eq!(doc.copyright().source.as_deref(), Some("metadata"));
+
+    // Verify cleanup drops absolute paths embedded in HEIC XMP.
+    let leaky = MetadataPatch {
+        description: Some("/Users/secret/private.heic".to_owned()),
+        ..MetadataPatch::default()
+    };
+    let with_leaky = writeback::inject_bytes(ImageFormat::Heic, &orig, 640, 503, &leaky, true)?;
+    let mut doc_leaky = flagged_thumbs::model::Document::new(
+        "apollo11.heic".to_owned(),
+        with_leaky,
+        None,
+        Settings::default(),
+    );
+    Metadata.run(&mut doc_leaky, &ctx)?;
+    assert_eq!(doc_leaky.description().text, None);
+    Ok(())
+}
+
+// heif-xmp-writeback AC-2: HEIC writeback injects XMP (address, flag/cca3/capital, timezone, keywords, description, weather) and EXIF Copyright losslessly with identical decoded HEVC pixels
+#[test]
+fn heic_writes_xmp_and_exif_copyright_losslessly() -> Result<()> {
+    for fixture in ["formats/apollo11.heic", "formats/apollo11-icc.heic"] {
+        let orig = fs::read(fixture_path(fixture))?;
+        let decode_opts = heic_rs::DecodeOptions::default()
+            .with_layout(heic_rs::PixelLayout::Rgb8)
+            .with_transforms(true)
+            .with_threads(Some(1));
+        let before = heic_rs::decode(&orig, &decode_opts)
+            .map_err(|e| anyhow!("decode before {fixture}: {e}"))?;
+
+        let patch = MetadataPatch {
+            country_code: Some("DE".to_owned()),
+            country: Some("Germany".to_owned()),
+            state: Some("Bavaria".to_owned()),
+            city: Some("Munich".to_owned()),
+            country_local: Some("Deutschland".to_owned()),
+            state_local: Some("Bayern".to_owned()),
+            city_local: Some("München".to_owned()),
+            address_english: Some("Munich, Bavaria, Germany".to_owned()),
+            address_local: Some("München, Bayern, Deutschland".to_owned()),
+            continent: Some("Europe".to_owned()),
+            cca3: Some("DEU".to_owned()),
+            capital: Some("Berlin".to_owned()),
+            flag_unicode: Some("🇩🇪".to_owned()),
+            timezone: Some("Europe/Berlin".to_owned()),
+            keywords: vec!["a city".to_owned(), "a rocket".to_owned()],
+            description: Some("HEIC Testbeschreibung".to_owned()),
+            copyright: Some("© 2026 HEIC Owner".to_owned()),
+            copyright_overwrite: true,
+            weather_hour: Some("2026-07-15T12:00:00Z".to_owned()),
+            weather_temperature_c: Some("22.5".to_owned()),
+            weather_condition: Some("Clear sky".to_owned()),
+            weather_wmo_code: Some("0".to_owned()),
+            weather_emoji: Some("☀️".to_owned()),
+            weather_source: Some("open-meteo".to_owned()),
+            weather_license: Some("CC BY 4.0".to_owned()),
+            ..MetadataPatch::default()
+        };
+
+        let updated = writeback::inject_bytes(
+            ImageFormat::Heic,
+            &orig,
+            before.width,
+            before.height,
+            &patch,
+            true,
+        )?;
+        assert_ne!(updated, orig);
+
+        // Decoded HEVC pixels remain bit-identical.
+        let after = heic_rs::decode(&updated, &decode_opts)
+            .map_err(|e| anyhow!("decode after {fixture}: {e}"))?;
+        assert_eq!(before.width, after.width);
+        assert_eq!(before.height, after.height);
+        assert_eq!(before.data, after.data);
+
+        // EXIF Copyright (0x8298) AND existing EXIF Software/DateTime are readable via kamadak-exif.
+        let mut cur = std::io::Cursor::new(&updated);
+        let exif = exif::Reader::new().read_from_container(&mut cur)?;
+        let copyright_field = exif
+            .get_field(exif::Tag::Copyright, exif::In::PRIMARY)
+            .ok_or_else(|| anyhow!("missing EXIF Copyright in {fixture}"))?;
+        match &copyright_field.value {
+            exif::Value::Ascii(vals) => {
+                let raw = vals
+                    .first()
+                    .ok_or_else(|| anyhow!("empty EXIF Copyright"))?;
+                assert_eq!(
+                    String::from_utf8_lossy(raw).trim_end_matches('\0'),
+                    "© 2026 HEIC Owner"
+                );
+            }
+            other => return Err(anyhow!("unexpected EXIF Copyright value: {other:?}")),
+        }
+        assert!(exif
+            .get_field(exif::Tag::Software, exif::In::PRIMARY)
+            .is_some());
+
+        // All XMP fields present in container.
+        let raw_text = String::from_utf8_lossy(&updated);
+        for needle in [
+            "<photoshop:City>Munich</photoshop:City>",
+            "<photoshop:Cca3>DEU</photoshop:Cca3>",
+            "<photoshop:Capital>Berlin</photoshop:Capital>",
+            "<photoshop:Timezone>Europe/Berlin</photoshop:Timezone>",
+            "<dc:AddressEnglish>Munich, Bavaria, Germany</dc:AddressEnglish>",
+            "<dc:AddressLocal>München, Bayern, Deutschland</dc:AddressLocal>",
+            "<dc:description><rdf:Alt><rdf:li xml:lang=\"x-default\">HEIC Testbeschreibung</rdf:li></rdf:Alt></dc:description>",
+            "<dc:rights><rdf:Alt><rdf:li xml:lang=\"x-default\">© 2026 HEIC Owner</rdf:li></rdf:Alt></dc:rights>",
+            "<weather:TemperatureC>22.5</weather:TemperatureC>",
+        ] {
+            assert!(raw_text.contains(needle), "missing {needle} in {fixture}");
+        }
+    }
+    Ok(())
+}
+
+// heif-xmp-writeback AC-3: overwrite=false preserves existing tags & merges keywords in HEIC; overwrite=true updates managed tags namespace-accurately
+#[test]
+fn heic_overwrite_false_and_true_preserve_foreign_tags() -> Result<()> {
+    let orig = fs::read(fixture_path("formats/apollo11.heic"))?;
+    let initial = MetadataPatch {
+        city: Some("München".to_owned()),
+        country: Some("Deutschland".to_owned()),
+        keywords: vec!["vacation".to_owned(), "a city".to_owned()],
+        copyright: Some("Old Owner".to_owned()),
+        copyright_overwrite: true,
+        ..MetadataPatch::default()
+    };
+    let seeded = writeback::inject_bytes(ImageFormat::Heic, &orig, 640, 503, &initial, true)?;
+
+    let second = MetadataPatch {
+        city: Some("Munich".to_owned()),
+        country: Some("Germany".to_owned()),
+        timezone: Some("Europe/Berlin".to_owned()),
+        keywords: vec!["a city".to_owned(), "a tower".to_owned()],
+        copyright: Some("New Owner".to_owned()),
+        copyright_overwrite: false,
+        ..MetadataPatch::default()
+    };
+
+    // overwrite = false preserves München, Deutschland, Old Owner, merges keywords deduplicated, adds Timezone.
+    let kept = writeback::inject_bytes(ImageFormat::Heic, &seeded, 640, 503, &second, false)?;
+    let kept_text = String::from_utf8_lossy(&kept);
+    assert!(kept_text.contains("<photoshop:City>München</photoshop:City>"));
+    assert!(kept_text.contains("<photoshop:Timezone>Europe/Berlin</photoshop:Timezone>"));
+    assert!(kept_text.contains("<rdf:li>vacation</rdf:li>"));
+    assert!(kept_text.contains("<rdf:li>a tower</rdf:li>"));
+
+    // overwrite = true replaces City/Country/Copyright and keywords cleanly.
+    let updated = writeback::inject_bytes(ImageFormat::Heic, &seeded, 640, 503, &second, true)?;
+    let updated_text = String::from_utf8_lossy(&updated);
+    assert!(updated_text.contains("<photoshop:City>Munich</photoshop:City>"));
+    assert!(updated_text.contains("<photoshop:Country>Germany</photoshop:Country>"));
+    assert!(updated_text.contains("New Owner"));
+    // Decoded pixels still match original.
+    let decode_opts = heic_rs::DecodeOptions::default()
+        .with_layout(heic_rs::PixelLayout::Rgb8)
+        .with_transforms(true)
+        .with_threads(Some(1));
+    assert_eq!(
+        heic_rs::decode(&orig, &decode_opts)
+            .map_err(|e| anyhow!("{e}"))?
+            .data,
+        heic_rs::decode(&updated, &decode_opts)
+            .map_err(|e| anyhow!("{e}"))?
+            .data
+    );
+    Ok(())
+}
+
+// heif-xmp-writeback AC-5: malformed HEIC and symlinks fail safely without modifying files, keeping schema_version 1 and STAGE_ORDER
+#[test]
+fn heic_malformed_and_symlink_warn_without_failing() -> Result<()> {
+    assert_eq!(SCHEMA_VERSION, 1);
+    assert_eq!(STAGE_ORDER.len(), 12);
+
+    let trunc = fs::read(fixture_path("formats/apollo11-trunc.heic"))?;
+    let patch = MetadataPatch {
+        city: Some("Munich".to_owned()),
+        ..MetadataPatch::default()
+    };
+    let err = writeback::inject_bytes(ImageFormat::Heic, &trunc, 640, 503, &patch, true).err();
+    assert!(matches!(err, Some(WritebackError::MalformedContainer(_))));
+
+    // Malformed HEIC never panics in Metadata stage either.
+    let mut doc = flagged_thumbs::model::Document::new(
+        "trunc.heic".to_owned(),
+        trunc,
+        None,
+        Settings::default(),
+    );
+    let ctx = StageContext {
+        settings: &Settings::default(),
+        places: None,
+        timezone: None,
+        text: &NO_TEXT,
+        faces: &NO_FACES,
+        tagger: &NO_TAGS,
+        weather: None,
+    };
+    Metadata.run(&mut doc, &ctx)?;
+
+    #[cfg(unix)]
+    {
+        let dir = tempdir()?;
+        let real = dir.path().join("real.heic");
+        copy_fixture("formats/apollo11.heic", &real)?;
+        let orig = fs::read(&real)?;
+        let link = dir.path().join("link.heic");
+        std::os::unix::fs::symlink(&real, &link)?;
+
+        let settings = Settings {
+            offline: true,
+            no_redact: true,
+            writeback: WritebackConfig {
+                enabled: true,
+                ..WritebackConfig::default()
+            },
+            copyright_cli: Some("© 2026 Owner".to_owned()),
+            ..Settings::default()
+        };
+        let mut link_doc = flagged_thumbs::model::Document::new(
+            "link.heic".to_owned(),
+            orig.clone(),
+            None,
+            settings.clone(),
+        );
+        let link_ctx = StageContext {
+            settings: &settings,
+            places: None,
+            timezone: None,
+            text: &NO_TEXT,
+            faces: &NO_FACES,
+            tagger: &NO_TAGS,
+            weather: None,
+        };
+        Metadata.run(&mut link_doc, &link_ctx)?;
+        flagged_thumbs::stages::image_convert::ImageConvert.run(&mut link_doc, &link_ctx)?;
+        assert_eq!(
+            writeback::apply(&link, &link_doc).err(),
+            Some(WritebackError::Symlink)
+        );
+        assert_eq!(fs::read(&real)?, orig);
+    }
+    Ok(())
+}

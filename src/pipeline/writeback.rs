@@ -1,8 +1,9 @@
-//! Pure-Rust lossless opt-in metadata writeback into original files (ADR 0014, ADR 0017).
+//! Pure-Rust lossless opt-in metadata writeback into original files (ADR 0014, ADR 0017, ADR 0019).
 //!
 //! Supports JPEG (APP1 EXIF `Copyright` + APP1 XMP + APP13 Photoshop IPTC), PNG (`eXIf` + `iTXt`
-//! XMP chunk) and WebP (RIFF `EXIF` + `XMP ` chunk). Compressed pixel data and ICC profiles remain
-//! byte-identical; existing EXIF SubIFDs and MakerNotes remain at their original TIFF offsets.
+//! XMP chunk), WebP (RIFF `EXIF` + `XMP ` chunk) and HEIF/HEIC (ISOBMFF `mime` XMP + `Exif`
+//! item). Compressed pixel data and ICC profiles remain byte-identical; existing EXIF SubIFDs and
+//! MakerNotes remain at their original TIFF offsets.
 
 use crate::model::{
     join_address_parts, Document, ImageFormat, Status, WeatherStatus, WritebackConfig,
@@ -429,7 +430,7 @@ pub fn apply(path: &Path, doc: &Document) -> Result<bool, WritebackError> {
     Ok(true)
 }
 
-/// Losslessly injects `patch` into in-memory image bytes for JPEG, PNG or WebP.
+/// Losslessly injects `patch` into in-memory image bytes for JPEG, PNG, WebP or HEIF/HEIC.
 pub fn inject_bytes(
     format: ImageFormat,
     original: &[u8],
@@ -445,6 +446,7 @@ pub fn inject_bytes(
         ImageFormat::Jpeg => inject_jpeg(original, patch, overwrite),
         ImageFormat::Png => inject_png(original, patch, overwrite),
         ImageFormat::Webp => inject_webp(original, width, height, patch, overwrite),
+        ImageFormat::Heic => inject_heic(original, patch, overwrite),
         other => Err(WritebackError::UnsupportedFormat(other.as_str().to_owned())),
     }
 }
@@ -2031,5 +2033,852 @@ fn inject_webp(
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&riff_size.to_le_bytes());
     out.extend_from_slice(&body);
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// HEIF/HEIC lossless ISOBMFF XMP (mime application/rdf+xml) + EXIF injection (ADR 0019)
+// ---------------------------------------------------------------------------
+
+struct IsoBox {
+    start: usize,
+    data_start: usize,
+    end: usize,
+    size_was_zero: bool,
+    kind: [u8; 4],
+}
+
+#[derive(Clone)]
+struct IlocExtent {
+    index: u64,
+    offset: u64,
+    length: u64,
+}
+
+#[derive(Clone)]
+struct IlocItem {
+    item_id: u32,
+    construction_method: u8,
+    data_ref_index: u16,
+    extents: Vec<IlocExtent>,
+}
+
+struct IrefEntry {
+    kind: [u8; 4],
+    from_id: u32,
+    to_ids: Vec<u32>,
+}
+
+fn iso_u16(bytes: &[u8], off: usize) -> Result<u16, WritebackError> {
+    let s = bytes
+        .get(off..off + 2)
+        .ok_or_else(|| WritebackError::MalformedContainer("truncated ISOBMFF u16".to_owned()))?;
+    Ok(u16::from_be_bytes([s[0], s[1]]))
+}
+
+fn iso_u32(bytes: &[u8], off: usize) -> Result<u32, WritebackError> {
+    let s = bytes
+        .get(off..off + 4)
+        .ok_or_else(|| WritebackError::MalformedContainer("truncated ISOBMFF u32".to_owned()))?;
+    Ok(u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+fn iso_u64(bytes: &[u8], off: usize) -> Result<u64, WritebackError> {
+    let s = bytes
+        .get(off..off + 8)
+        .ok_or_else(|| WritebackError::MalformedContainer("truncated ISOBMFF u64".to_owned()))?;
+    Ok(u64::from_be_bytes([
+        s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
+    ]))
+}
+
+fn iso_var(bytes: &[u8], off: &mut usize, size: u8) -> Result<u64, WritebackError> {
+    match size {
+        0 => Ok(0),
+        4 => {
+            let v = u64::from(iso_u32(bytes, *off)?);
+            *off += 4;
+            Ok(v)
+        }
+        8 => {
+            let v = iso_u64(bytes, *off)?;
+            *off += 8;
+            Ok(v)
+        }
+        _ => Err(WritebackError::MalformedContainer(
+            "unsupported ISOBMFF iloc field size".to_owned(),
+        )),
+    }
+}
+
+fn push_iso_var(out: &mut Vec<u8>, value: u64, size: u8) -> Result<(), WritebackError> {
+    match size {
+        0 => Ok(()),
+        4 => {
+            let v = u32::try_from(value)
+                .map_err(|_| WritebackError::TooLarge("HEIC offset exceeds 4 GiB".to_owned()))?;
+            out.extend_from_slice(&v.to_be_bytes());
+            Ok(())
+        }
+        8 => {
+            out.extend_from_slice(&value.to_be_bytes());
+            Ok(())
+        }
+        _ => Err(WritebackError::MalformedContainer(
+            "invalid iloc size".to_owned(),
+        )),
+    }
+}
+
+fn parse_iso_boxes(bytes: &[u8], start: usize, end: usize) -> Result<Vec<IsoBox>, WritebackError> {
+    let mut boxes = Vec::new();
+    let mut pos = start;
+    while pos < end {
+        if end - pos < 8 {
+            return Err(WritebackError::MalformedContainer(
+                "truncated ISOBMFF box header".to_owned(),
+            ));
+        }
+        let size32 = iso_u32(bytes, pos)?;
+        let kind: [u8; 4] = [
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ];
+        let (hdr_len, total_size, size_was_zero) = if size32 == 1 {
+            let s64 = usize::try_from(iso_u64(bytes, pos + 8)?).map_err(|_| {
+                WritebackError::TooLarge("ISOBMFF box exceeds address space".to_owned())
+            })?;
+            (16usize, s64, false)
+        } else if size32 == 0 {
+            (8usize, end - pos, true)
+        } else {
+            (8usize, usize::try_from(size32).unwrap_or(0), false)
+        };
+        if total_size < hdr_len {
+            return Err(WritebackError::MalformedContainer(
+                "invalid ISOBMFF box size".to_owned(),
+            ));
+        }
+        let box_end = pos
+            .checked_add(total_size)
+            .filter(|&e| e <= end)
+            .ok_or_else(|| {
+                WritebackError::MalformedContainer("truncated ISOBMFF box payload".to_owned())
+            })?;
+        boxes.push(IsoBox {
+            start: pos,
+            data_start: pos + hdr_len,
+            end: box_end,
+            size_was_zero,
+            kind,
+        });
+        pos = box_end;
+    }
+    Ok(boxes)
+}
+
+fn read_iso_cstr(bytes: &[u8], off: &mut usize) -> Option<String> {
+    let slice = bytes.get(*off..)?;
+    let nul = slice.iter().position(|&b| b == 0)?;
+    let text = std::str::from_utf8(&slice[..nul]).ok()?.to_owned();
+    *off = off.checked_add(nul + 1)?;
+    Some(text)
+}
+
+fn wrap_iso_box(kind: [u8; 4], payload: &[u8]) -> Result<Vec<u8>, WritebackError> {
+    let total = payload
+        .len()
+        .checked_add(8)
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or_else(|| WritebackError::TooLarge("ISOBMFF box exceeds 4 GiB".to_owned()))?;
+    let mut out = Vec::with_capacity(8 + payload.len());
+    out.extend_from_slice(&total.to_be_bytes());
+    out.extend_from_slice(&kind);
+    out.extend_from_slice(payload);
+    Ok(out)
+}
+
+fn build_infe_box(
+    item_id: u32,
+    item_type: [u8; 4],
+    mime_content_type: Option<&str>,
+) -> Result<Vec<u8>, WritebackError> {
+    let mut payload = Vec::with_capacity(40);
+    if let Ok(id16) = u16::try_from(item_id) {
+        // Version 2, flags = 1 (hidden metadata item per ISO/IEC 23008-12).
+        payload.extend_from_slice(&[2, 0, 0, 1]);
+        payload.extend_from_slice(&id16.to_be_bytes());
+    } else {
+        // Version 3, flags = 1.
+        payload.extend_from_slice(&[3, 0, 0, 1]);
+        payload.extend_from_slice(&item_id.to_be_bytes());
+    }
+    payload.extend_from_slice(&0u16.to_be_bytes()); // item_protection_index
+    payload.extend_from_slice(&item_type);
+    payload.push(0); // item_name ""
+    if let Some(ct) = mime_content_type {
+        payload.extend_from_slice(ct.as_bytes());
+        payload.push(0);
+    }
+    wrap_iso_box(*b"infe", &payload)
+}
+
+fn encode_iref_box(entries: &[IrefEntry], prefer_v1: bool) -> Result<Vec<u8>, WritebackError> {
+    let needs_v1 = prefer_v1
+        || entries.iter().any(|e| {
+            u16::try_from(e.from_id).is_err() || e.to_ids.iter().any(|&t| u16::try_from(t).is_err())
+        });
+    let ver = u8::from(needs_v1);
+    let mut payload = vec![ver, 0, 0, 0];
+    for entry in entries {
+        let count = u16::try_from(entry.to_ids.len())
+            .map_err(|_| WritebackError::TooLarge("iref target count exceeds u16".to_owned()))?;
+        let mut rpayload = Vec::new();
+        if needs_v1 {
+            rpayload.extend_from_slice(&entry.from_id.to_be_bytes());
+            rpayload.extend_from_slice(&count.to_be_bytes());
+            for &t in &entry.to_ids {
+                rpayload.extend_from_slice(&t.to_be_bytes());
+            }
+        } else {
+            rpayload.extend_from_slice(&(entry.from_id as u16).to_be_bytes());
+            rpayload.extend_from_slice(&count.to_be_bytes());
+            for &t in &entry.to_ids {
+                rpayload.extend_from_slice(&(t as u16).to_be_bytes());
+            }
+        }
+        payload.extend_from_slice(&wrap_iso_box(entry.kind, &rpayload)?);
+    }
+    wrap_iso_box(*b"iref", &payload)
+}
+
+fn encode_iloc_box(
+    items: &[IlocItem],
+    index_size: u8,
+    offset_size: u8,
+    length_size: u8,
+) -> Result<Vec<u8>, WritebackError> {
+    let needs_v2 = u16::try_from(items.len()).is_err()
+        || items
+            .iter()
+            .any(|item| u16::try_from(item.item_id).is_err());
+    let needs_v1 = index_size > 0 || items.iter().any(|item| item.construction_method != 0);
+    let version = if needs_v2 {
+        2u8
+    } else if needs_v1 {
+        1u8
+    } else {
+        0u8
+    };
+    let eff_index_size = if version >= 1 { index_size } else { 0 };
+
+    let mut payload = Vec::with_capacity(12 + items.len() * 18);
+    payload.extend_from_slice(&[version, 0, 0, 0]);
+    payload.push((offset_size << 4) | (length_size & 0x0F));
+    payload.push(eff_index_size & 0x0F); // base_offset_size = 0 (all offsets flattened)
+    if version < 2 {
+        payload.extend_from_slice(&(items.len() as u16).to_be_bytes());
+    } else {
+        let cnt = u32::try_from(items.len())
+            .map_err(|_| WritebackError::TooLarge("iloc item count exceeds u32".to_owned()))?;
+        payload.extend_from_slice(&cnt.to_be_bytes());
+    }
+
+    for item in items {
+        if version < 2 {
+            payload.extend_from_slice(&(item.item_id as u16).to_be_bytes());
+        } else {
+            payload.extend_from_slice(&item.item_id.to_be_bytes());
+        }
+        if version >= 1 {
+            payload.extend_from_slice(&u16::from(item.construction_method & 0x0F).to_be_bytes());
+        }
+        payload.extend_from_slice(&item.data_ref_index.to_be_bytes());
+        let ext_cnt = u16::try_from(item.extents.len())
+            .map_err(|_| WritebackError::TooLarge("iloc extent count exceeds u16".to_owned()))?;
+        payload.extend_from_slice(&ext_cnt.to_be_bytes());
+        for ext in &item.extents {
+            if version >= 1 && eff_index_size > 0 {
+                push_iso_var(&mut payload, ext.index, eff_index_size)?;
+            }
+            push_iso_var(&mut payload, ext.offset, offset_size)?;
+            push_iso_var(&mut payload, ext.length, length_size)?;
+        }
+    }
+    wrap_iso_box(*b"iloc", &payload)
+}
+
+fn read_heic_item_bytes(
+    original: &[u8],
+    idat: Option<&[u8]>,
+    items: &[IlocItem],
+    target_id: u32,
+) -> Result<Option<Vec<u8>>, WritebackError> {
+    let Some(item) = items.iter().find(|it| it.item_id == target_id) else {
+        return Ok(None);
+    };
+    if item.data_ref_index != 0 || item.construction_method > 1 {
+        return Err(WritebackError::MalformedContainer(
+            "unsupported HEIC item storage method".to_owned(),
+        ));
+    }
+    let mut out = Vec::new();
+    for ext in &item.extents {
+        let off = usize::try_from(ext.offset)
+            .map_err(|_| WritebackError::MalformedContainer("HEIC offset overflow".to_owned()))?;
+        let len = usize::try_from(ext.length)
+            .map_err(|_| WritebackError::MalformedContainer("HEIC length overflow".to_owned()))?;
+        let end = off
+            .checked_add(len)
+            .ok_or_else(|| WritebackError::MalformedContainer("HEIC extent overflow".to_owned()))?;
+        let slice = if item.construction_method == 0 {
+            original.get(off..end)
+        } else {
+            idat.and_then(|buf| buf.get(off..end))
+        }
+        .ok_or_else(|| {
+            WritebackError::MalformedContainer("HEIC item extent out of bounds".to_owned())
+        })?;
+        out.extend_from_slice(slice);
+    }
+    Ok((!out.is_empty()).then_some(out))
+}
+
+fn inject_heic(
+    original: &[u8],
+    patch: &MetadataPatch,
+    overwrite: bool,
+) -> Result<Vec<u8>, WritebackError> {
+    if original.len() < 12 || original.get(4..8) != Some(b"ftyp") {
+        return Err(WritebackError::MalformedContainer(
+            "not a valid HEIF/HEIC file".to_owned(),
+        ));
+    }
+
+    let top_boxes = parse_iso_boxes(original, 0, original.len())?;
+    let meta_idx = top_boxes
+        .iter()
+        .position(|b| &b.kind == b"meta")
+        .ok_or_else(|| WritebackError::MalformedContainer("HEIC has no meta box".to_owned()))?;
+    let meta_box = &top_boxes[meta_idx];
+    let meta_children_start = meta_box
+        .data_start
+        .checked_add(4)
+        .filter(|&s| s <= meta_box.end)
+        .ok_or_else(|| WritebackError::MalformedContainer("truncated HEIC meta box".to_owned()))?;
+    let meta_full_hdr = &original[meta_box.data_start..meta_children_start];
+    let child_boxes = parse_iso_boxes(original, meta_children_start, meta_box.end)?;
+
+    let mut primary_id: Option<u32> = None;
+    let mut idat_slice: Option<&[u8]> = None;
+    let mut iinf_ver: u8 = 0;
+    let mut raw_infes: Vec<Vec<u8>> = Vec::new();
+    let mut xmp_ids: Vec<u32> = Vec::new();
+    let mut exif_ids: Vec<u32> = Vec::new();
+    let mut max_item_id: u32 = 0;
+    let mut iref_ver: u8 = 0;
+    let mut iref_entries: Vec<IrefEntry> = Vec::new();
+    let mut iloc_index_size: u8 = 0;
+    let mut iloc_items: Option<Vec<IlocItem>> = None;
+
+    for child in &child_boxes {
+        let payload = &original[child.data_start..child.end];
+        match &child.kind {
+            b"pitm" => {
+                let ver = *payload.first().ok_or_else(|| {
+                    WritebackError::MalformedContainer("truncated pitm box".to_owned())
+                })?;
+                let id = if ver == 0 {
+                    u32::from(iso_u16(payload, 4)?)
+                } else {
+                    iso_u32(payload, 4)?
+                };
+                primary_id = Some(id);
+                max_item_id = max_item_id.max(id);
+            }
+            b"idat" => {
+                idat_slice = Some(payload);
+            }
+            b"iinf" => {
+                iinf_ver = *payload.first().ok_or_else(|| {
+                    WritebackError::MalformedContainer("truncated iinf box".to_owned())
+                })?;
+                let (count, pos) = if iinf_ver == 0 {
+                    (usize::from(iso_u16(payload, 4)?), 6usize)
+                } else {
+                    (
+                        usize::try_from(iso_u32(payload, 4)?).map_err(|_| {
+                            WritebackError::TooLarge("iinf count overflow".to_owned())
+                        })?,
+                        8usize,
+                    )
+                };
+                let infe_boxes = parse_iso_boxes(payload, pos, payload.len())?;
+                if infe_boxes.len() < count {
+                    return Err(WritebackError::MalformedContainer(
+                        "truncated iinf entries".to_owned(),
+                    ));
+                }
+                for ib in infe_boxes.into_iter().take(count) {
+                    raw_infes.push(payload[ib.start..ib.end].to_vec());
+                    if &ib.kind != b"infe" {
+                        continue;
+                    }
+                    let ep = &payload[ib.data_start..ib.end];
+                    let Some(&ever) = ep.first() else {
+                        continue;
+                    };
+                    let (id, mut cur) = if ever == 2 {
+                        (u32::from(iso_u16(ep, 4)?), 8usize)
+                    } else if ever == 3 {
+                        (iso_u32(ep, 4)?, 10usize)
+                    } else {
+                        continue;
+                    };
+                    max_item_id = max_item_id.max(id);
+                    let Some(item_type) = ep.get(cur..cur + 4) else {
+                        continue;
+                    };
+                    cur += 4;
+                    if item_type == b"Exif" {
+                        exif_ids.push(id);
+                    } else if item_type == b"mime" {
+                        if let Some(_name) = read_iso_cstr(ep, &mut cur) {
+                            if let Some(ct) = read_iso_cstr(ep, &mut cur) {
+                                let ce = if cur < ep.len() {
+                                    read_iso_cstr(ep, &mut cur).unwrap_or_default()
+                                } else {
+                                    String::new()
+                                };
+                                if ct.eq_ignore_ascii_case("application/rdf+xml") && ce.is_empty() {
+                                    xmp_ids.push(id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            b"iref" => {
+                iref_ver = *payload.first().ok_or_else(|| {
+                    WritebackError::MalformedContainer("truncated iref box".to_owned())
+                })?;
+                let rboxes = parse_iso_boxes(payload, 4, payload.len())?;
+                for rb in rboxes {
+                    let rp = &payload[rb.data_start..rb.end];
+                    let (from_id, mut cur) = if iref_ver == 0 {
+                        (u32::from(iso_u16(rp, 0)?), 2usize)
+                    } else {
+                        (iso_u32(rp, 0)?, 4usize)
+                    };
+                    let ref_count = usize::from(iso_u16(rp, cur)?);
+                    cur += 2;
+                    let mut to_ids = Vec::with_capacity(ref_count);
+                    for _ in 0..ref_count {
+                        let to_id = if iref_ver == 0 {
+                            let id = u32::from(iso_u16(rp, cur)?);
+                            cur += 2;
+                            id
+                        } else {
+                            let id = iso_u32(rp, cur)?;
+                            cur += 4;
+                            id
+                        };
+                        to_ids.push(to_id);
+                    }
+                    iref_entries.push(IrefEntry {
+                        kind: rb.kind,
+                        from_id,
+                        to_ids,
+                    });
+                }
+            }
+            b"iloc" => {
+                let ver = *payload.first().ok_or_else(|| {
+                    WritebackError::MalformedContainer("truncated iloc box".to_owned())
+                })?;
+                if ver > 2 {
+                    return Err(WritebackError::MalformedContainer(
+                        "unsupported iloc version".to_owned(),
+                    ));
+                }
+                let b4 = *payload.get(4).ok_or_else(|| {
+                    WritebackError::MalformedContainer("truncated iloc header".to_owned())
+                })?;
+                let b5 = *payload.get(5).ok_or_else(|| {
+                    WritebackError::MalformedContainer("truncated iloc header".to_owned())
+                })?;
+                let off_sz = b4 >> 4;
+                let len_sz = b4 & 0x0F;
+                let base_sz = b5 >> 4;
+                let idx_sz = if ver >= 1 { b5 & 0x0F } else { 0 };
+                iloc_index_size = idx_sz;
+                let (count, mut cur) = if ver < 2 {
+                    (usize::from(iso_u16(payload, 6)?), 8usize)
+                } else {
+                    (
+                        usize::try_from(iso_u32(payload, 6)?).map_err(|_| {
+                            WritebackError::TooLarge("iloc count overflow".to_owned())
+                        })?,
+                        10usize,
+                    )
+                };
+                let mut items = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let item_id = if ver < 2 {
+                        let id = u32::from(iso_u16(payload, cur)?);
+                        cur += 2;
+                        id
+                    } else {
+                        let id = iso_u32(payload, cur)?;
+                        cur += 4;
+                        id
+                    };
+                    max_item_id = max_item_id.max(item_id);
+                    let cm = if ver >= 1 {
+                        let v = (iso_u16(payload, cur)? & 0x000F) as u8;
+                        cur += 2;
+                        v
+                    } else {
+                        0u8
+                    };
+                    let dri = iso_u16(payload, cur)?;
+                    cur += 2;
+                    let base_off = iso_var(payload, &mut cur, base_sz)?;
+                    let ext_cnt = usize::from(iso_u16(payload, cur)?);
+                    cur += 2;
+                    let mut extents = Vec::with_capacity(ext_cnt);
+                    for _ in 0..ext_cnt {
+                        let idx = if ver >= 1 && idx_sz > 0 {
+                            iso_var(payload, &mut cur, idx_sz)?
+                        } else {
+                            0
+                        };
+                        let ext_off = iso_var(payload, &mut cur, off_sz)?;
+                        let ext_len = iso_var(payload, &mut cur, len_sz)?;
+                        let flat_off = base_off.checked_add(ext_off).ok_or_else(|| {
+                            WritebackError::MalformedContainer("iloc offset overflow".to_owned())
+                        })?;
+                        extents.push(IlocExtent {
+                            index: idx,
+                            offset: flat_off,
+                            length: ext_len,
+                        });
+                    }
+                    items.push(IlocItem {
+                        item_id,
+                        construction_method: cm,
+                        data_ref_index: dri,
+                        extents,
+                    });
+                }
+                iloc_items = Some(items);
+            }
+            _ => {}
+        }
+    }
+
+    let primary_id = primary_id
+        .ok_or_else(|| WritebackError::MalformedContainer("HEIC meta has no pitm".to_owned()))?;
+    let mut items = iloc_items
+        .ok_or_else(|| WritebackError::MalformedContainer("HEIC meta has no iloc".to_owned()))?;
+
+    let pick_for_primary = |ids: &[u32]| -> Option<u32> {
+        ids.iter()
+            .copied()
+            .find(|&id| {
+                iref_entries.iter().any(|e| {
+                    &e.kind == b"cdsc" && e.from_id == id && e.to_ids.contains(&primary_id)
+                })
+            })
+            .or_else(|| ids.first().copied())
+    };
+    let existing_xmp_id = pick_for_primary(&xmp_ids);
+    let existing_exif_id = pick_for_primary(&exif_ids);
+
+    let existing_xmp_bytes = match existing_xmp_id {
+        Some(id) => read_heic_item_bytes(original, idat_slice, &items, id)?,
+        None => None,
+    };
+    let new_xmp_bytes = merge_xmp(existing_xmp_bytes.as_deref(), patch, overwrite)?;
+    let xmp_changed = existing_xmp_bytes.as_deref() != Some(new_xmp_bytes.as_slice());
+
+    let new_exif_item: Option<Vec<u8>> = if let Some(notice) = patch.copyright.as_deref() {
+        let existing_exif_raw = match existing_exif_id {
+            Some(id) => read_heic_item_bytes(original, idat_slice, &items, id)?,
+            None => None,
+        };
+        let existing_tiff: Option<&[u8]> = if let Some(raw) = existing_exif_raw.as_deref() {
+            let tiff_off = usize::try_from(iso_u32(raw, 0)?).map_err(|_| {
+                WritebackError::MalformedContainer("HEIC Exif prefix overflow".to_owned())
+            })?;
+            let start = 4usize
+                .checked_add(tiff_off)
+                .filter(|&s| s <= raw.len())
+                .ok_or_else(|| {
+                    WritebackError::MalformedContainer(
+                        "HEIC Exif TIFF header offset out of bounds".to_owned(),
+                    )
+                })?;
+            Some(&raw[start..])
+        } else {
+            None
+        };
+        let copy_overwrite = overwrite || patch.copyright_overwrite;
+        if let Some(updated_tiff) = update_tiff_copyright(existing_tiff, notice, copy_overwrite)? {
+            let mut buf = Vec::with_capacity(4 + EXIF_HEADER.len() + updated_tiff.len());
+            buf.extend_from_slice(&(EXIF_HEADER.len() as u32).to_be_bytes());
+            buf.extend_from_slice(EXIF_HEADER);
+            buf.extend_from_slice(&updated_tiff);
+            Some(buf)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    if !xmp_changed && new_exif_item.is_none() {
+        return Ok(original.to_vec());
+    }
+
+    let mut next_id = max_item_id
+        .checked_add(1)
+        .ok_or_else(|| WritebackError::TooLarge("HEIC item_id overflow".to_owned()))?;
+    let mut new_mdat_payload = Vec::new();
+
+    let xmp_write_spec: Option<(u32, usize, usize)> = if xmp_changed {
+        let id = if let Some(id) = existing_xmp_id {
+            id
+        } else {
+            let id = next_id;
+            next_id = next_id
+                .checked_add(1)
+                .ok_or_else(|| WritebackError::TooLarge("HEIC item_id overflow".to_owned()))?;
+            raw_infes.push(build_infe_box(id, *b"mime", Some("application/rdf+xml"))?);
+            id
+        };
+        let has_cdsc = iref_entries
+            .iter()
+            .any(|e| &e.kind == b"cdsc" && e.from_id == id && e.to_ids.contains(&primary_id));
+        if !has_cdsc {
+            iref_entries.push(IrefEntry {
+                kind: *b"cdsc",
+                from_id: id,
+                to_ids: vec![primary_id],
+            });
+        }
+        let rel = new_mdat_payload.len();
+        new_mdat_payload.extend_from_slice(&new_xmp_bytes);
+        Some((id, rel, new_xmp_bytes.len()))
+    } else {
+        None
+    };
+
+    let exif_write_spec: Option<(u32, usize, usize)> = if let Some(exif_bytes) = new_exif_item {
+        let id = if let Some(id) = existing_exif_id {
+            id
+        } else {
+            let id = next_id;
+            raw_infes.push(build_infe_box(id, *b"Exif", None)?);
+            id
+        };
+        let has_cdsc = iref_entries
+            .iter()
+            .any(|e| &e.kind == b"cdsc" && e.from_id == id && e.to_ids.contains(&primary_id));
+        if !has_cdsc {
+            iref_entries.push(IrefEntry {
+                kind: *b"cdsc",
+                from_id: id,
+                to_ids: vec![primary_id],
+            });
+        }
+        let rel = new_mdat_payload.len();
+        new_mdat_payload.extend_from_slice(&exif_bytes);
+        Some((id, rel, exif_bytes.len()))
+    } else {
+        None
+    };
+
+    // Build updated iinf and iref boxes.
+    let new_iinf_ver = if iinf_ver == 0 && u16::try_from(raw_infes.len()).is_ok() {
+        0u8
+    } else {
+        1u8
+    };
+    let mut iinf_payload = vec![new_iinf_ver, 0, 0, 0];
+    if new_iinf_ver == 0 {
+        iinf_payload.extend_from_slice(&(raw_infes.len() as u16).to_be_bytes());
+    } else {
+        let cnt = u32::try_from(raw_infes.len())
+            .map_err(|_| WritebackError::TooLarge("iinf count exceeds u32".to_owned()))?;
+        iinf_payload.extend_from_slice(&cnt.to_be_bytes());
+    }
+    for infe in &raw_infes {
+        iinf_payload.extend_from_slice(infe);
+    }
+    let new_iinf = wrap_iso_box(*b"iinf", &iinf_payload)?;
+    let new_iref = encode_iref_box(&iref_entries, iref_ver > 0)?;
+
+    // Ensure iloc contains slots for the updated/added items before measuring exact iloc size.
+    for &(id, _rel, len) in [xmp_write_spec, exif_write_spec].iter().flatten() {
+        let updated_item = IlocItem {
+            item_id: id,
+            construction_method: 0,
+            data_ref_index: 0,
+            extents: vec![IlocExtent {
+                index: 0,
+                offset: 0,
+                length: len as u64,
+            }],
+        };
+        if let Some(slot) = items.iter_mut().find(|it| it.item_id == id) {
+            *slot = updated_item;
+        } else {
+            items.push(updated_item);
+        }
+    }
+
+    let est_max_file = original
+        .len()
+        .saturating_add(new_mdat_payload.len())
+        .saturating_add(65_536);
+    let offset_size: u8 = if u32::try_from(est_max_file).is_ok() {
+        4
+    } else {
+        8
+    };
+    let length_size: u8 = if items
+        .iter()
+        .flat_map(|it| it.extents.iter())
+        .all(|e| u32::try_from(e.length).is_ok())
+    {
+        4
+    } else {
+        8
+    };
+
+    let placeholder_iloc = encode_iloc_box(&items, iloc_index_size, offset_size, length_size)?;
+    let had_iref = child_boxes.iter().any(|c| &c.kind == b"iref");
+    let mut other_children_len = 0usize;
+    for child in &child_boxes {
+        if !matches!(&child.kind, b"iinf" | b"iref" | b"iloc") {
+            other_children_len += child.end - child.start;
+        }
+    }
+    let new_meta_len =
+        12 + other_children_len + new_iinf.len() + new_iref.len() + placeholder_iloc.len();
+    let old_meta_len = meta_box.end - meta_box.start;
+
+    let has_moov = top_boxes.iter().any(|b| &b.kind == b"moov");
+    let first_mdat_idx = top_boxes.iter().position(|b| &b.kind == b"mdat");
+    let meta_in_place = !has_moov && first_mdat_idx.is_none_or(|m| meta_idx < m);
+    let meta_is_last = meta_idx + 1 == top_boxes.len();
+
+    let new_mdat_payload_start: u64 = if meta_in_place {
+        let delta: i64 = (new_meta_len as i64) - (old_meta_len as i64);
+        let xmp_id = xmp_write_spec.map(|(id, _, _)| id);
+        let exif_id = exif_write_spec.map(|(id, _, _)| id);
+        for item in &mut items {
+            if Some(item.item_id) == xmp_id || Some(item.item_id) == exif_id {
+                continue;
+            }
+            if item.construction_method == 0 && item.data_ref_index == 0 {
+                for ext in &mut item.extents {
+                    if ext.offset >= meta_box.end as u64 {
+                        let shifted = (ext.offset as i64).checked_add(delta).ok_or_else(|| {
+                            WritebackError::MalformedContainer(
+                                "HEIC offset shift overflow".to_owned(),
+                            )
+                        })?;
+                        ext.offset = u64::try_from(shifted).map_err(|_| {
+                            WritebackError::MalformedContainer("negative HEIC offset".to_owned())
+                        })?;
+                    }
+                }
+            }
+        }
+        let mdat_box_start = (original.len() as i64)
+            .checked_add(delta)
+            .and_then(|v| u64::try_from(v).ok())
+            .ok_or_else(|| WritebackError::TooLarge("HEIC size overflow".to_owned()))?;
+        mdat_box_start + 8
+    } else if meta_is_last {
+        let mdat_box_start = (meta_box.start + new_meta_len) as u64;
+        mdat_box_start + 8
+    } else {
+        let mdat_box_start = (original.len() + new_meta_len) as u64;
+        mdat_box_start + 8
+    };
+
+    for &(id, rel, len) in [xmp_write_spec, exif_write_spec].iter().flatten() {
+        if let Some(item) = items.iter_mut().find(|it| it.item_id == id) {
+            item.extents = vec![IlocExtent {
+                index: 0,
+                offset: new_mdat_payload_start + rel as u64,
+                length: len as u64,
+            }];
+        }
+    }
+
+    let final_iloc = encode_iloc_box(&items, iloc_index_size, offset_size, length_size)?;
+    let mut new_meta_payload = Vec::with_capacity(new_meta_len.saturating_sub(8));
+    new_meta_payload.extend_from_slice(meta_full_hdr);
+    for child in &child_boxes {
+        match &child.kind {
+            b"iinf" => new_meta_payload.extend_from_slice(&new_iinf),
+            b"iref" => new_meta_payload.extend_from_slice(&new_iref),
+            b"iloc" => new_meta_payload.extend_from_slice(&final_iloc),
+            _ => new_meta_payload.extend_from_slice(&original[child.start..child.end]),
+        }
+    }
+    if !had_iref {
+        new_meta_payload.extend_from_slice(&new_iref);
+    }
+    let new_meta = wrap_iso_box(*b"meta", &new_meta_payload)?;
+    let new_mdat = wrap_iso_box(*b"mdat", &new_mdat_payload)?;
+
+    let mut out = Vec::with_capacity(original.len() + new_meta.len() + new_mdat.len());
+    if meta_in_place {
+        out.extend_from_slice(&original[..meta_box.start]);
+        out.extend_from_slice(&new_meta);
+        let tail_out_start = out.len();
+        out.extend_from_slice(&original[meta_box.end..]);
+        if let Some(last) = top_boxes.last() {
+            if last.size_was_zero && last.start >= meta_box.end {
+                let last_len = u32::try_from(last.end - last.start).map_err(|_| {
+                    WritebackError::TooLarge("HEIC trailing box exceeds 4 GiB".to_owned())
+                })?;
+                let patch_pos = tail_out_start + (last.start - meta_box.end);
+                out[patch_pos..patch_pos + 4].copy_from_slice(&last_len.to_be_bytes());
+            }
+        }
+        out.extend_from_slice(&new_mdat);
+    } else if meta_is_last {
+        out.extend_from_slice(&original[..meta_box.start]);
+        out.extend_from_slice(&new_meta);
+        out.extend_from_slice(&new_mdat);
+    } else {
+        out.extend_from_slice(original);
+        if let Some(last) = top_boxes.last() {
+            if last.size_was_zero {
+                let last_len = u32::try_from(last.end - last.start).map_err(|_| {
+                    WritebackError::TooLarge("HEIC trailing box exceeds 4 GiB".to_owned())
+                })?;
+                out[last.start..last.start + 4].copy_from_slice(&last_len.to_be_bytes());
+            }
+        }
+        // Neutralize old meta box with a `free` box of identical size so zero offsets shift.
+        let free_len = u32::try_from(old_meta_len)
+            .map_err(|_| WritebackError::TooLarge("HEIC meta box exceeds 4 GiB".to_owned()))?;
+        out[meta_box.start..meta_box.start + 4].copy_from_slice(&free_len.to_be_bytes());
+        out[meta_box.start + 4..meta_box.start + 8].copy_from_slice(b"free");
+        for byte in &mut out[meta_box.start + 8..meta_box.end] {
+            *byte = 0;
+        }
+        out.extend_from_slice(&new_meta);
+        out.extend_from_slice(&new_mdat);
+    }
     Ok(out)
 }
